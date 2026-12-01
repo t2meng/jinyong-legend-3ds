@@ -1,5 +1,6 @@
 
 数据包链接: https://pan.baidu.com/s/1lbzaYyg3CTRkZeMTnB7feA 密码: khai
+CIA下载: https://github.com/freshlife001/jinyong-legend-3ds/releases/tag/0.4
 安装cia后解压数据包，然后把jy目录放到sd卡/3ds 目录下，如 /3ds/jy
 
 
