@@ -111,14 +111,6 @@ int InitSDL(void)
         exit(1);
     }
 
-	SDL_N3DSKeyBind(KEY_A, SDLK_RETURN);
-	SDL_N3DSKeyBind(KEY_B, SDLK_ESCAPE);
-	SDL_N3DSKeyBind(KEY_CPAD_UP, SDLK_UP);
-	SDL_N3DSKeyBind(KEY_CPAD_DOWN, SDLK_DOWN);
-	SDL_N3DSKeyBind(KEY_CPAD_LEFT, SDLK_LEFT);
-    SDL_N3DSKeyBind(KEY_CPAD_RIGHT, SDLK_RIGHT);
-    
- 
     SDL_VideoDriverName(tmpstr, 255);
 	JY_Debug("Video Driver: %s\n",tmpstr);
 	
@@ -491,6 +483,57 @@ int JY_PlayWAV(const char *filename)
 }
 
 
+#ifdef __3DS__
+static int Get3DSKey(void)
+{
+    static const struct {
+        u32 mask;
+        SDLKey key;
+    } buttons[] = {
+        {KEY_A, SDLK_RETURN},
+        {KEY_B, SDLK_ESCAPE},
+        {KEY_DUP | KEY_CPAD_UP, SDLK_UP},
+        {KEY_DDOWN | KEY_CPAD_DOWN, SDLK_DOWN},
+        {KEY_DLEFT | KEY_CPAD_LEFT, SDLK_LEFT},
+        {KEY_DRIGHT | KEY_CPAD_RIGHT, SDLK_RIGHT},
+    };
+    static u32 previousKeys;
+    static int activeButton = -1;
+    static Uint32 repeatTime;
+    static bool repeating;
+    const u32 keys = hidKeysHeld();
+    const Uint32 now = SDL_GetTicks();
+    int keyPress = -1;
+
+    for (int i = 0; i < (int)(sizeof(buttons) / sizeof(buttons[0])); ++i) {
+        if ((keys & buttons[i].mask) && !(previousKeys & buttons[i].mask)) {
+            activeButton = i;
+            repeatTime = now;
+            repeating = false;
+            keyPress = buttons[i].key;
+        }
+    }
+    previousKeys = keys;
+
+    if (activeButton >= 0 && !(keys & buttons[activeButton].mask))
+        activeButton = -1;
+
+    if (keyPress == -1 && activeButton >= 0 &&
+        buttons[activeButton].key != SDLK_RETURN &&
+        buttons[activeButton].key != SDLK_ESCAPE) {
+        int delay, interval;
+        SDL_GetKeyRepeat(&delay, &interval);
+        if (delay > 0 && now - repeatTime >= (Uint32)(repeating ? interval : delay)) {
+            repeatTime = now;
+            repeating = true;
+            keyPress = buttons[activeButton].key;
+        }
+    }
+
+    return keyPress;
+}
+#endif
+
 // 得到前面按下的字符
 int JY_GetKey()
 {
@@ -501,12 +544,21 @@ int JY_GetKey()
         case SDL_KEYDOWN:  
             keyPress=event.key.keysym.sym;
             break;
+        case SDL_QUIT:
+            KeyFilter(&event);
+            break;
         case SDL_MOUSEMOTION:
             break;
         default: 
             break;
         }
-	}	
+	}
+#ifdef __3DS__
+    // The 3DS SDL event pump scans HID without translating buttons to keys.
+    const int buttonPress = Get3DSKey();
+    if (buttonPress != -1)
+        keyPress = buttonPress;
+#endif
 	return keyPress;
 }
 

@@ -16,7 +16,7 @@
     #define DEBUG_FILE "e:\\data\\jy\\debug.txt"
     #define ERROR_FILE "e:\\data\\jy\\error.txt"
     #define HZMB_FILE "e:\\data\\jy\\hzmb.dat"
-#elif defined(_3DS)
+#elif defined(__3DS__)
     #define CONFIG_FILE "sdmc:/3ds/jy/config.lua"
     #define DEBUG_FILE "sdmc:/3ds/jy/debug.txt"
     #define ERROR_FILE "sdmc:/3ds/jy/error.txt"

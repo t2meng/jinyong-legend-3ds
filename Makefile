@@ -43,14 +43,14 @@ CFLAGS	:=	-g -Wall -O2 -mword-relocations \
 			-fomit-frame-pointer -ffunction-sections \
 			$(ARCH)
 
-CFLAGS	+=	$(INCLUDE) -DARM11 -D_3DS -std=c11
+CFLAGS	+=	$(INCLUDE) -D__3DS__ -std=c11
 
 CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions -std=gnu++11
 
 ASFLAGS	:=	-g $(ARCH)
 LDFLAGS	=	-specs=3dsx.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 
-LIBS	:= -lcitro3d -lctru -lm -lbz2 -lSDL -lSDL_ttf -lSDL_image -lfreetype -lctru -lSDL -lpng -lz -lbz2 -lcitro3d -ljpeg -lctru -llua -lm
+LIBS	:= -lcitro3d -lctru -lm -lbz2 -lSDL -lSDL_ttf -lSDL_image -lfreetype -lctru -lSDL -lpng -lz -lbz2 -lcitro3d -ljpeg -lctru -llua5.1 -lm
 
 #---------------------------------------------------------------------------------
 # list of directories containing libraries, this must be the top level containing
@@ -104,7 +104,7 @@ export OFILES	:=	$(addsuffix .o,$(BINFILES)) \
 export INCLUDE	:=	$(foreach dir,$(INCLUDES),-I$(CURDIR)/$(dir)) \
 			$(foreach dir,$(LIBDIRS),-I$(dir)/include) \
 			$(foreach dir,$(LIBDIRS),-I$(dir)/include/SDL) \
-            -I$(CURDIR)/$(BUILD)
+            -I$(PORTLIBS)/include/lua5.1 -I$(CURDIR)/$(BUILD)
 
 export LIBPATHS	:=	$(foreach dir,$(LIBDIRS),-L$(dir)/lib)
 
