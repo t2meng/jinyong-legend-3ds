@@ -1,30 +1,23 @@
 .section .rodata.map_png, "a", %progbits
+
+.macro embed_png symbol, path
 .balign 4
-.global map_png
-.type map_png, %object
-map_png:
-    .incbin "bottom-map.png"
-.Lmap_end:
-.size map_png, .Lmap_end - map_png
+.global \symbol
+.type \symbol, %object
+\symbol:
+    .incbin "\path"
+.Lend\@:
+.size \symbol, .Lend\@ - \symbol
 
 .balign 4
-.global map_png_size
-.type map_png_size, %object
-map_png_size:
-    .word .Lmap_end - map_png
-.size map_png_size, 4
+.global \symbol\()_size
+.type \symbol\()_size, %object
+\symbol\()_size:
+    .word .Lend\@ - \symbol
+.size \symbol\()_size, 4
+.endm
 
-.balign 4
-.global map_detail_png
-.type map_detail_png, %object
-map_detail_png:
-    .incbin "pic/map.png"
-.Ldetail_end:
-.size map_detail_png, .Ldetail_end - map_detail_png
-
-.balign 4
-.global map_detail_png_size
-.type map_detail_png_size, %object
-map_detail_png_size:
-    .word .Ldetail_end - map_detail_png
-.size map_detail_png_size, 4
+embed_png bottom_background_png, pic/bottom-screen/background.png
+embed_png map_detail_png, pic/bottom-screen/map.png
+embed_png map_overview_png, pic/bottom-screen/overview.png
+embed_png bottom_buttons_png, pic/bottom-screen/buttons.png
