@@ -167,9 +167,9 @@ endif
 
 $(OUTPUT).elf	:	$(OFILES)
 
-# Fit the map above the touch controls, preserving its aspect ratio.
-bottom-map.png: $(TOPDIR)/pic/map.png
-	magick "$<" -filter Lanczos -resize '320x204>' -strip "PNG:$@.tmp"
+# Fit the map beside the touch controls, preserving its aspect ratio.
+bottom-map.png: $(TOPDIR)/pic/map.png $(TOPDIR)/Makefile
+	magick "$<" -filter Lanczos -resize '232x240>' -strip "PNG:$@.tmp"
 	@mv "$@.tmp" "$@"
 
 map_png.o: $(TOPDIR)/src/map_png.s bottom-map.png $(TOPDIR)/pic/map.png

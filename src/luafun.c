@@ -329,6 +329,9 @@ int HAPI_DrawMMap(lua_State *pL)
 	int mypic=(int)lua_tonumber(pL,3);	
 
     JY_DrawMMap(x,y,mypic);
+#ifdef __3DS__
+    SetMapPosition(x, y);
+#endif
 	return 0;
 }
 

@@ -7,34 +7,42 @@ extern const u32 map_png_size;
 extern const unsigned char map_detail_png[];
 extern const u32 map_detail_png_size;
 
-enum { ScreenW = 320, ScreenH = 240, ViewH = 204 };
-enum MapZoom { Overview, Native, DoubleSize };
+enum { ScreenW = 320, ScreenH = 240, ViewW = 232, ViewH = ScreenH };
+enum MapZoom { Native, TwoThirds, HalfSize, OneThird, Overview };
+// Number of half source pixels per screen pixel at each cropped zoom level.
+static const int zoomSteps[] = {2, 3, 4, 6};
 static enum MapZoom zoom = Native;
 static SDL_Surface *detail;
 static SDL_Surface *background, *frame;
 static SDL_Rect mapRect;
 static int playerX = -1, playerY = -1;
+static int viewX, viewY;
+static bool followPlayer = true, dragging;
+static touchPosition lastTouch;
 static bool dirty;
 static bool mapVisible = true, confirming, touchHeld;
-static const SDL_Rect leftButton = {4, 207, 102, 30};
-static const SDL_Rect zoomButton = {110, 207, 100, 30};
-static const SDL_Rect rightButton = {214, 207, 102, 30};
+static const SDL_Rect visibilityButton = {ViewW + 2, 52, 84, 30};
+static const SDL_Rect zoomInButton = {ViewW + 2, 90, 84, 30};
+static const SDL_Rect zoomOutButton = {ViewW + 2, 128, 84, 30};
+static const SDL_Rect restartButton = {ViewW + 2, 166, 84, 30};
 
-enum BottomAction { NoAction, LeftAction, RightAction, ZoomAction };
+enum BottomAction { NoAction, VisibilityAction, RestartAction, ZoomInAction, ZoomOutAction };
 static enum BottomAction pressed;
 
 static enum BottomAction HitButton(const touchPosition *p)
 {
-    const SDL_Rect buttons[] = {leftButton, rightButton, zoomButton};
-    for (int i = 0; i < (confirming || !mapVisible ? 2 : 3); ++i) {
+    const SDL_Rect buttons[] = {visibilityButton, restartButton, zoomInButton, zoomOutButton};
+    for (int i = 0; i < (confirming || !mapVisible ? 2 : 4); ++i) {
+        enum BottomAction action = VisibilityAction + i;
+        if (action == ZoomInAction && (!detail || zoom == Native)) continue;
+        if (action == ZoomOutAction && (!detail || zoom == Overview)) continue;
         SDL_Rect r = buttons[i];
         if (p->px >= r.x && p->px < r.x + r.w && p->py >= r.y && p->py < r.y + r.h)
-            return (enum BottomAction)(LeftAction + i);
+            return action;
     }
     return NoAction;
 }
 
-// Activate on release. A drag outside cancels the tap.
 bool PollBottomTouch(void)
 {
     if (!frame) return false;
@@ -42,20 +50,41 @@ bool PollBottomTouch(void)
         touchPosition pos;
         hidTouchRead(&pos);
         enum BottomAction hit = HitButton(&pos);
-        if (!touchHeld) pressed = hit;
-        else if (hit != pressed) pressed = NoAction;
+        if (!touchHeld) {
+            pressed = hit;
+            dragging = mapVisible && !confirming && detail && zoom != Overview && pos.px < ViewW;
+        } else if (dragging) {
+            int dx = (int)lastTouch.px - pos.px;
+            int dy = (int)lastTouch.py - pos.py;
+            if (dx || dy) {
+                int step = zoomSteps[zoom];
+                followPlayer = false;
+                // Keep half-pixel offsets so short drags accumulate at 2/3 scale.
+                viewX += dx * step;
+                viewY += dy * step;
+                dirty = true;
+                DrawBottomMap(false);
+            }
+        } else if (hit != pressed) {
+            pressed = NoAction;
+        }
+        lastTouch = pos;
         touchHeld = true;
         return false;
     }
     if (!touchHeld) return false;
     touchHeld = false;
+    dragging = false;
     enum BottomAction action = pressed;
     pressed = NoAction;
     if (action == NoAction) return false;
-    bool restart = confirming && action == LeftAction;
+    bool restart = confirming && action == VisibilityAction;
     if (confirming) confirming = false;
-    else if (action == RightAction) confirming = true;
-    else if (action == ZoomAction) zoom = (zoom + 1) % 3;
+    else if (action == RestartAction) confirming = true;
+    else if (action == ZoomInAction || action == ZoomOutAction) {
+        zoom += action == ZoomInAction ? -1 : 1;
+        followPlayer = true;
+    }
     else mapVisible = !mapVisible;
     dirty = true;
     DrawBottomMap(false);
@@ -67,6 +96,7 @@ bool BottomConfirming(void) { return confirming; }
 void ResetBottomTouch(void)
 {
     pressed = NoAction;
+    dragging = false;
     touchHeld = true; // Ignore any touch held through sleep.
 }
 
@@ -90,11 +120,12 @@ void InitBottomMap(void)
     SDL_RWops *source = SDL_RWFromConstMem(map_png, (int)map_png_size);
     SDL_Surface *image = source ? IMG_Load_RW(source, 1) : NULL;
     if (!image) JY_Error("Cannot decode embedded map: %s", SDL_GetError());
-    if (background && image && image->w <= ScreenW && image->h <= 204) {
+    if (background && image && image->w <= ViewW && image->h <= ViewH) {
         SDL_FillRect(background, NULL, 0);
-        mapRect.x = (ScreenW - image->w) / 2;
-        mapRect.y = (204 - image->h) / 2;
-        if (SDL_BlitSurface(image, NULL, background, &mapRect) < 0)
+        mapRect = (SDL_Rect){(ViewW - image->w) / 2, (ViewH - image->h) / 2,
+                            image->w, image->h};
+        SDL_Rect dest = mapRect;
+        if (SDL_BlitSurface(image, NULL, background, &dest) < 0)
             mapRect.h = 0;
     }
     SDL_FreeSurface(image);
@@ -123,6 +154,7 @@ void SetMapPosition(int x, int y)
     if (playerX != x || playerY != y) {
         playerX = x;
         playerY = y;
+        if (x < 0 || y < 0) followPlayer = true;
         if (mapVisible && !confirming) dirty = true;
     }
 }
@@ -134,59 +166,80 @@ void DrawBottomMap(bool force)
     bool located = playerX >= 0 && playerX < 480 && playerY >= 0 && playerY < 480;
     bool show = mapVisible && !confirming;
     int x = 0, y = 0;
-    // Origin and 450 ticks on the printed axes, in original image pixels.
-    int sourceX = 85 + (playerX * 954 + 225) / 450;
-    int sourceY = 145 + (playerY * 1030 + 225) / 450;
+    // Project world coordinates using the printed origin and 450 ticks.
+    int sourceX = located ? 85 + (playerX * 957 + 225) / 450 : 0;
+    int sourceY = located ? 145 + (playerY * 1030 + 225) / 450 : 0;
+    SDL_Rect view = {0, 0, ViewW, ViewH};
     if (show && detail && zoom != Overview) {
-        int scale = zoom == Native ? 1 : 2;
-        SDL_Rect crop = {0, 0, ScreenW / scale, ViewH / scale};
-        int centerX = located ? sourceX : detail->w / 2;
-        int centerY = located ? sourceY : detail->h / 2;
-        crop.x = limitX(centerX - crop.w / 2, 0, detail->w - crop.w);
-        crop.y = limitX(centerY - crop.h / 2, 0, detail->h - crop.h);
-        SDL_Rect view = {0, 0, ScreenW, ViewH};
-        if (scale == 1) SDL_BlitSurface(detail, &crop, frame, &view);
-        else SDL_SoftStretch(detail, &crop, frame, &view);
-        x = (sourceX - crop.x) * scale;
-        y = (sourceY - crop.y) * scale;
+        int step = zoomSteps[zoom];
+        SDL_Rect crop = {0, 0, ViewW * step / 2, ViewH * step / 2};
+        if (followPlayer) {
+            viewX = 2 * (located ? sourceX : detail->w / 2) - crop.w;
+            viewY = 2 * (located ? sourceY : detail->h / 2) - crop.h;
+        }
+        viewX = limitX(viewX, 0, 2 * (detail->w - crop.w));
+        viewY = limitX(viewY, 0, 2 * (detail->h - crop.h));
+        crop.x = viewX / 2;
+        crop.y = viewY / 2;
+        SDL_Rect dest = view;
+        if (zoom == Native) SDL_BlitSurface(detail, &crop, frame, &dest);
+        else SDL_SoftStretch(detail, &crop, frame, &dest);
+        if (sourceX >= crop.x && sourceY >= crop.y) {
+            x = (sourceX - crop.x) * 2 / step;
+            y = (sourceY - crop.y) * 2 / step;
+        } else {
+            x = y = -1;
+        }
     } else if (show && background && mapRect.h) {
         SDL_BlitSurface(background, NULL, frame, NULL);
-        x = mapRect.x + sourceX * mapRect.w / 1181;
-        y = mapRect.y + sourceY * mapRect.h / 1331;
+        x = mapRect.x + sourceX * mapRect.w / (detail ? detail->w : 1181);
+        y = mapRect.y + sourceY * mapRect.h / (detail ? detail->h : 1331);
     } else {
         show = false;
     }
     if (show && located) {
-        SDL_Rect outline = {x-3, y-3, 7, 7}, marker = {x-2, y-2, 5, 5};
-        SDL_FillRect(frame, &outline, 0);
-        SDL_FillRect(frame, &marker, 0xf800);
+        if (x >= 0 && x < ViewW && y >= 0 && y < ViewH) {
+            SDL_Rect outline = {x-4, y-4, 9, 9};
+            SDL_Rect ring = {x-3, y-3, 7, 7};
+            SDL_Rect marker = {x-2, y-2, 5, 5};
+            SDL_SetClipRect(frame, &view);
+            SDL_FillRect(frame, &outline, 0);
+            SDL_FillRect(frame, &ring, 0xffff);
+            SDL_FillRect(frame, &marker, 0xf800);
+            SDL_SetClipRect(frame, NULL);
+        }
         char coords[24];
         snprintf(coords, sizeof(coords), "%d,%d", playerX, playerY);
         TTF_Font *font = GetFont("sdmc:/3ds/jy/font/simsun.ttf", 12);
         SDL_Color white = {255,255,255,0};
         SDL_Surface *label = font ? TTF_RenderText_Solid(font, coords, white) : NULL;
         if (label) {
-            SDL_Rect pos = {2, 2, 0, 0};
-            SDL_Rect plate = {0, 0, label->w + 4, label->h + 4};
+            int top = x >= 0 && x < label->w + 8 && y >= 0 && y < label->h + 8
+                ? ViewH - label->h - 4 : 0;
+            SDL_Rect pos = {2, top + 2, 0, 0};
+            SDL_Rect plate = {0, top, label->w + 4, label->h + 4};
             SDL_FillRect(frame, &plate, 0);
             SDL_BlitSurface(label, NULL, frame, &pos);
             SDL_FreeSurface(label);
         }
     }
-    SDL_Rect left = leftButton, right = rightButton;
-    SDL_FillRect(frame, &left, confirming ? 0x9000 : 0x2945);
-    SDL_FillRect(frame, &right, 0x2945);
-    Caption(left, confirming ? "确认重启" : (mapVisible ? "关闭地图" : "打开地图"));
-    Caption(right, confirming ? "取消" : "重启游戏");
+    SDL_Rect visibility = visibilityButton, restart = restartButton;
+    SDL_FillRect(frame, &visibility, confirming ? 0x9000 : 0x2945);
+    SDL_FillRect(frame, &restart, 0x2945);
+    Caption(visibility, confirming ? "确认重启" : (mapVisible ? "关闭地图" : "打开地图"));
+    Caption(restart, confirming ? "取消" : "重启游戏");
     if (!confirming && mapVisible) {
-        static const char *const zoomLabels[] = {"缩放：全图", "缩放：原大", "缩放：2倍"};
-        SDL_Rect button = zoomButton;
-        SDL_FillRect(frame, &button, 0x2945);
-        Caption(button, zoomLabels[detail ? zoom : Overview]);
+        static const char *const zoomLabels[] = {"原始", "2/3 倍", "0.5 倍", "1/3 倍", "全图"};
+        SDL_Rect in = zoomInButton, out = zoomOutButton;
+        SDL_FillRect(frame, &in, detail && zoom != Native ? 0x2945 : 0x1082);
+        SDL_FillRect(frame, &out, detail && zoom != Overview ? 0x2945 : 0x1082);
+        Caption((SDL_Rect){ViewW + 2, 24, 84, 24}, zoomLabels[detail ? zoom : Overview]);
+        Caption(in, "放大");
+        Caption(out, "缩小");
     }
     if (confirming) {
-        Caption((SDL_Rect){0, 64, ScreenW, 32}, "确定要重启游戏吗？");
-        Caption((SDL_Rect){0, 96, ScreenW, 32}, "未保存的进度将丢失");
+        Caption((SDL_Rect){0, 88, ViewW, 32}, "确定要重启游戏吗？");
+        Caption((SDL_Rect){0, 120, ViewW, 32}, "未保存的进度将丢失");
     }
     u16 *pixels = (u16 *)gfxGetFramebuffer(GFX_BOTTOM, GFX_LEFT, NULL, NULL);
     if (!pixels) return;
