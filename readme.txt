@@ -1,4 +1,6 @@
 
+数据包链接: https://pan.baidu.com/s/1lbzaYyg3CTRkZeMTnB7feA 密码: khai
+安装cia后解压数据包，然后把jy目录放到sd卡/3ds 目录下，如 /3ds/jy
 
 
                      《金庸群侠传》windows SDL Lua 复刻版发布说明
