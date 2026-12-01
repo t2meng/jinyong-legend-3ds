@@ -32,6 +32,8 @@ typedef FSOUND_SAMPLE Mix_Music;
 
 void soundInit();
 void soundClose();
+void soundSuspend(void);
+void soundResume(void);
 
 int FSOUND_Init(u32 freq, u32 bpd, u32 unkn);
 

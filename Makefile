@@ -167,6 +167,14 @@ endif
 
 $(OUTPUT).elf	:	$(OFILES)
 
+# Fit the map above the touch controls, preserving its aspect ratio.
+bottom-map.png: $(TOPDIR)/pic/map.png
+	magick "$<" -filter Lanczos -resize '320x204>' -strip "PNG:$@.tmp"
+	@mv "$@.tmp" "$@"
+
+map_png.o: $(TOPDIR)/src/map_png.s bottom-map.png $(TOPDIR)/pic/map.png
+	$(AS) -I "$(TOPDIR)" -o "$@" "$<"
+
 #---------------------------------------------------------------------------------
 # you need a rule like this for each extension you use as binary data
 #---------------------------------------------------------------------------------

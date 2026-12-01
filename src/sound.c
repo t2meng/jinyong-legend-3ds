@@ -32,12 +32,33 @@ void soundInit()
 	else soundEnabled=false;
 }
 
+// Release CSND before sleeping. Keep decoded samples for the returning session.
+static bool reopenCsnd;
+void soundSuspend(void)
+{
+    if (!soundEnabled) return;
+    for (int ch = 8; ch <= 15; ++ch)
+        CSND_SetPlayState(ch, 0);
+    csndExecCmds(true);
+    csndExit();
+    soundEnabled = false;
+    reopenCsnd = true;
+}
+
+void soundResume(void)
+{
+    if (!reopenCsnd) return;
+    soundEnabled = csndInit() == 0;
+    reopenCsnd = !soundEnabled;
+    if (soundEnabled && isMusicPlaying && !musicPaused)
+        Mix_PlayMusic(lastPlayed, lastPlayed->loop);
+}
+
 void soundClose()
 {
 	int i;
 
-	CSND_SetPlayState(15, 0);//Stop music audio playback.
-	CSND_UpdateInfo(0);
+	Mix_HaltMusic();
 
 	for(i=0;i<NUMSFX;i++)
 	{
@@ -314,6 +335,8 @@ int Mix_PlayMusic(Mix_Music * s , int loops )
 	int flag;
 	if(!s || !s->used || !s->data || !soundEnabled || MasterVolume == 0) return -1;
 	lastPlayed = s;
+	s->loop = loops != 0;
+	musicPaused = 0;
 	flag = s->format;
 	if (loops) flag |= SOUND_REPEAT;
 	csndPlaySound(15, flag, 11025, (float)MasterVolume/MIX_MAX_VOLUME, 0.0, (u32*)s->data, (u32*)s->data, s->size);
@@ -348,6 +371,9 @@ Mix_Music * Mix_LoadMUS(const char *f){
 
 void Mix_HaltMusic()
 {
+	isMusicPlaying = musicPaused = 0;
+	lastPlayed = NULL;
+	if (!soundEnabled) return;
 	
 	CSND_SetPlayState(15, 0);//Stop music audio playback.
 	CSND_UpdateInfo(0);

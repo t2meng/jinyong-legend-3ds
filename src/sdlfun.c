@@ -97,6 +97,40 @@ static int KeyFilter(const SDL_Event *event)
 
     return r;
 }
+#ifdef __3DS__
+static aptHookCookie lifecycleHook;
+static bool redrawOnReturn;
+static bool audioSuspended;
+
+static void OnAppletEvent(APT_HookType event, void *unused)
+{
+    (void)unused;
+    if ((event == APTHOOK_ONSUSPEND || event == APTHOOK_ONSLEEP) && !audioSuspended) {
+        soundSuspend();
+        audioSuspended = true;
+    }
+    if (event == APTHOOK_ONRESTORE || event == APTHOOK_ONWAKEUP)
+        redrawOnReturn = true;
+}
+
+static void ServiceApplet(void)
+{
+    if (!aptMainLoop()) {
+        ExitGame();
+        ExitSDL();
+        exit(0);
+    }
+    if (redrawOnReturn && aptIsActive() && gspHasGpuRight()) {
+        redrawOnReturn = false;
+        ResetBottomTouch();
+        if (audioSuspended) soundResume();
+        audioSuspended = false;
+        SDL_UpdateRect(g_Surface, 0, 0, 0, 0);
+        DrawBottomMap(true);
+    }
+}
+#endif
+
 // 初始化SDL
 int InitSDL(void)
 {
@@ -144,6 +178,10 @@ int ExitSDL(void)
 {
 	int i;
 
+#ifdef __3DS__
+    aptUnhook(&lifecycleHook);
+    FreeBottomMap();
+#endif
     ExitFont();
 
     StopMIDI();
@@ -194,11 +232,18 @@ int InitGame(void)
 
 	*/
 	
-	g_Surface=SDL_SetVideoMode(w,h, g_ScreenBpp, SDL_SWSURFACE | SDL_TOPSCR | SDL_CONSOLEBOTTOM | SDL_FULLSCREEN);
+	g_Surface=SDL_SetVideoMode(w,h, g_ScreenBpp, SDL_SWSURFACE | SDL_TOPSCR);
 	
 	if(g_Surface==NULL)
 		JY_Error("Cannot set video mode");
 
+#ifdef __3DS__
+    InitBottomMap();
+    DrawBottomMap(true);
+    aptHook(&lifecycleHook, OnAppletEvent, NULL);
+    aptSetHomeAllowed(true);
+    aptSetSleepAllowed(true);
+#endif
     Init_Cache();
 	
     JY_PicInit("");        // 初始化贴图cache
@@ -302,6 +347,10 @@ int JY_LoadPicture(const char* str,int x,int y)
 //flag = 0 显示全部表面  =1 按照JY_SetClip设置的矩形显示，如果没有矩形，则不显示
 int JY_ShowSurface(int flag)
 {
+#ifdef __3DS__
+    ServiceApplet();
+    DrawBottomMap(false);
+#endif
 	if(flag==1){
 		if(currentRect>0){
 			SDL_UpdateRects(g_Surface,currentRect,ClipRect);
@@ -316,7 +365,15 @@ int JY_ShowSurface(int flag)
 //延时x毫秒
 int JY_Delay(int x)
 {
-    SDL_Delay(x);
+#ifdef __3DS__
+    while (x > 32) {
+        ServiceApplet();
+        SDL_Delay(32);
+        x -= 32;
+    }
+    ServiceApplet();
+#endif
+    if (x > 0) SDL_Delay(x);
     return 0;
 }
 
@@ -555,6 +612,17 @@ int JY_GetKey()
 	}
 #ifdef __3DS__
     // The 3DS SDL event pump scans HID without translating buttons to keys.
+    ServiceApplet();
+    bool wasConfirming = BottomConfirming();
+    restartRequested = PollBottomTouch();
+    while (BottomConfirming()) {
+        SDL_Delay(16);
+        SDL_PumpEvents();
+        ServiceApplet();
+        restartRequested = PollBottomTouch();
+        wasConfirming = true;
+    }
+    if (restartRequested || wasConfirming) return -1;
     const int buttonPress = Get3DSKey();
     if (buttonPress != -1)
         keyPress = buttonPress;

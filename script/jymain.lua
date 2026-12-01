@@ -2030,7 +2030,8 @@ function ShowScreen(flag)              --刷新屏幕显示
 	    if flag==nil then
 		    flag=0;
 		end
-	    lib.ShowSurface(flag);
+	    local base = JY.Status ~= GAME_START and JY.Base
+        lib.ShowSurface(flag, base and base["人X"], base and base["人Y"]);
     end
 end
 
