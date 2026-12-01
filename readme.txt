@@ -3,6 +3,11 @@
 CIA下载: https://github.com/freshlife001/jinyong-legend-3ds/releases/tag/0.4
 安装cia后解压数据包，然后把jy目录放到sd卡/3ds 目录下，如 /3ds/jy
 
+主要修复的问题/改进点
+1 不能合上3ds待机，会死机
+2 不支持按3ds Home返回
+3 添加了一个下屏地图，并且标注玩家位置
+
 
                      《金庸群侠传》windows SDL Lua 复刻版发布说明
 
