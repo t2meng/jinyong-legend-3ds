@@ -13,7 +13,6 @@ FSOUND_SAMPLE SFX[NUMSFX];
 
 int SFXMasterVolume = 128;
 int MasterVolume = 128;
-int frequency=11025; //default
 int channel;
 
 int isMusicPlaying = 0;
@@ -81,95 +80,64 @@ FILE* openFile(const char* fn, const char* mode)
 	return fopen(fn, mode);
 }
 
-void* bufferizeFile(const char* filename, u32* size, bool binary, bool linear)
+static bool loadSFX(FSOUND_SAMPLE *sample, const char *filename)
 {
+	WAVInfo_t wave = WAV_Open(filename);
+	if (!wave) return false;
 
-	u8 *WAVData, *buffer;
-	long      WAVElements;
-	WAVInfo_t WaveFile;
-	WaveFile=WAV_Open(filename);
-	if (!WaveFile) 
-		return NULL;
-	WAVData= (u8*) WAV_GetData(WaveFile,&WAVElements);
-	
-	if(!WAVData)
-	{
-		WAV_Free (WaveFile);
-		return NULL;
+	int channels = WAV_Channels(wave);
+	int bits = WAV_BitsPerSample(wave);
+	long sampleRate = WAV_SampleFreq(wave);
+	if (channels <= 0 || (bits != 8 && bits != 16) || sampleRate <= 0) {
+		WAV_Free(wave);
+		return false;
 	}
-	// gets only first channel
-	u8 step = WAV_Channels (WaveFile);
-	int samplesize=WAV_BitsPerSample(WaveFile);
- 
-	if (samplesize==8)
-	{
-		if(linear)buffer=(u8*)linearMemAlign(WAVElements, 0x80);
-		else buffer=(u8*)malloc(WAVElements);
-		if(size)*size=WAVElements;
-	
-		if(!buffer)
-		{
-			free(WAVData);
-			WAV_Free (WaveFile);
-			return NULL;
-		}
-		long count;
-		for(count=0; count < WAVElements; count++) 
-			buffer[count]=WAVData[count*step];
-		free(WAVData);
-		WAV_Free (WaveFile);
-		return buffer;
-	} else if (samplesize==16) {
-		if(linear)buffer=(u8*)linearMemAlign(WAVElements*2, 0x80);
-		else buffer=(u8*)malloc(WAVElements*2);
-		if(size)*size=WAVElements;
-	
-		if(!buffer)
-		{
-			free(WAVData);
-			WAV_Free (WaveFile);
-			return NULL;
-		}
-		long count;
-		for(count=0; count < WAVElements; count++)
-			((u16*)buffer)[count]=((u16*)WAVData)[count*step];
-		free(WAVData);
-		WAV_Free (WaveFile);
-		return buffer;
+
+	long sampleCount;
+	u8 *data = WAV_GetData(wave, &sampleCount);
+	WAV_Free(wave);
+	if (!data) return false;
+	if (sampleCount < channels || sampleCount % channels != 0) {
+		free(data);
+		return false;
+	}
+
+	// WAV_GetData counts interleaved samples. Keep one sample per frame.
+	size_t frames = sampleCount / channels;
+	size_t bytesPerSample = bits / 8;
+	u32 size = frames * bytesPerSample;
+	u8 *mono = linearMemAlign(size, 0x80);
+	if (!mono) {
+		free(data);
+		return false;
+	}
+
+	if (channels == 1) {
+		memcpy(mono, data, size);
+	} else if (bits == 8) {
+		for (size_t frame = 0; frame < frames; frame++)
+			mono[frame] = data[frame * channels];
 	} else {
-		free(WAVData);
-		WAV_Free (WaveFile);
-		return NULL;
+		u16 *output = (u16 *)mono;
+		const u16 *input = (const u16 *)data;
+		for (size_t frame = 0; frame < frames; frame++)
+			output[frame] = input[frame * channels];
 	}
-}
+	free(data);
 
+	*sample = (FSOUND_SAMPLE){
+		.data = mono,
+		.size = size,
+		.format = bits == 8 ? SOUND_FORMAT_8BIT : SOUND_FORMAT_16BIT,
+		.sampleRate = sampleRate,
+		.used = true,
+	};
+	return true;
+}
 
 int FSOUND_Init(u32 freq, u32 bps, u32 unkn)
 {
-
-	frequency = freq;
-	
 	return soundEnabled;
-}
-
-void initSFX(FMUSIC_MODULE* s)
-{
-	if(!s)return;
-
-	s->data=NULL;
-	s->size=0;
-	s->used=true;
-	s->loop=false;
-}
-
-void loadSFX(FMUSIC_MODULE* s, const char* filename, u32 format)
-{
-	if(!s)return;
-
-	initSFX(s);
-
-	s->data=(u8*) bufferizeFile(filename, &s->size, true, true);
-	s->format=format;
 }
 
 int FSOUND_GetSFXMasterVolume()
@@ -199,7 +167,7 @@ void FSOUND_PlaySound(int chl,FSOUND_SAMPLE* s)
 	channel++;
 	channel%=7;
 
-	csndPlaySound(channel+8, s->format, frequency, (float)SFXMasterVolume/MIX_MAX_VOLUME, 0.0, (u32*)s->data, (u32*)s->data, s->size);
+	csndPlaySound(channel+8, s->format, s->sampleRate, (float)SFXMasterVolume/MIX_MAX_VOLUME, 0.0, (u32*)s->data, (u32*)s->data, s->size);
 }
 
 void FMUSIC_StopSong(FMUSIC_MODULE* s)
@@ -214,7 +182,7 @@ void FMUSIC_PlaySong(FMUSIC_MODULE* s)
 	if(!s || !s->used || !s->data || !soundEnabled || MasterVolume == 0)return;
 	flag = s->format;
 	if(s->loop) flag |= SOUND_REPEAT;
-	csndPlaySound(15, flag, 11025, (float)MasterVolume/MIX_MAX_VOLUME, 0.0, (u32*)s->data, (u32*)s->data, s->size);
+	csndPlaySound(15, flag, s->sampleRate, (float)MasterVolume/MIX_MAX_VOLUME, 0.0, (u32*)s->data, (u32*)s->data, s->size);
 }
 
 
@@ -225,12 +193,7 @@ FSOUND_SAMPLE* FSOUND_Sample_Load(int flag, const char * f,int a, int b, int c)
 	{
 		if(!SFX[i].used)
 		{
-			loadSFX(&SFX[i], f, SOUND_FORMAT_16BIT);
-
-			if(!SFX[i].data)return NULL;
-			SFX[i].used = true;
-			SFX[i].loop=false;
-			return &SFX[i];
+			return loadSFX(&SFX[i], f) ? &SFX[i] : NULL;
 		}
 	}
 	return NULL;
@@ -243,12 +206,7 @@ FMUSIC_MODULE* FMUSIC_LoadSong(const char * f)
 	{
 		if(!SFX[i].used)
 		{
-			loadSFX(&SFX[i], f, SOUND_FORMAT_16BIT);
-			
-			if(!SFX[i].data) return NULL;
-			SFX[i].used = true;
-			SFX[i].loop=false;
-			return &SFX[i];
+			return loadSFX(&SFX[i], f) ? &SFX[i] : NULL;
 		}
 	}
 	return NULL;
@@ -325,7 +283,7 @@ int Mix_PlayChannel(int channel, Mix_Chunk *s, int loops)
 	if(loops) s->format |= SOUND_REPEAT;
 	else s->format &= ~SOUND_REPEAT;
 
-	csndPlaySound(channel+8, s->format, frequency, (float)SFXMasterVolume/MIX_MAX_VOLUME, 0.0, (u32*)s->data, (u32*)s->data, s->size);
+	csndPlaySound(channel+8, s->format, s->sampleRate, (float)SFXMasterVolume/MIX_MAX_VOLUME, 0.0, (u32*)s->data, (u32*)s->data, s->size);
 	
 	return 0;
 }
@@ -339,7 +297,7 @@ int Mix_PlayMusic(Mix_Music * s , int loops )
 	musicPaused = 0;
 	flag = s->format;
 	if (loops) flag |= SOUND_REPEAT;
-	csndPlaySound(15, flag, 11025, (float)MasterVolume/MIX_MAX_VOLUME, 0.0, (u32*)s->data, (u32*)s->data, s->size);
+	csndPlaySound(15, flag, s->sampleRate, (float)MasterVolume/MIX_MAX_VOLUME, 0.0, (u32*)s->data, (u32*)s->data, s->size);
 	isMusicPlaying = 1;
 	return 0;
 }
