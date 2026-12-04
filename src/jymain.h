@@ -232,6 +232,16 @@ int JY_DrawWarMap(int flag, int x, int y, int v1,int v2,int v3);
 //sdlfun.c
 
 
+#ifdef __3DS__
+extern bool restartRequested;
+bool PollBottomTouch(void);
+bool BottomConfirming(void);
+void ResetBottomTouch(void);
+void InitBottomMap(void);
+void FreeBottomMap(void);
+void SetMapPosition(int x, int y);
+void DrawBottomMap(bool force);
+#endif
 int InitSDL(void);
 
 int ExitSDL(void);

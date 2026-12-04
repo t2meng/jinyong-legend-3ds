@@ -97,6 +97,40 @@ static int KeyFilter(const SDL_Event *event)
 
     return r;
 }
+#ifdef __3DS__
+static aptHookCookie lifecycleHook;
+static bool redrawOnReturn;
+static bool audioSuspended;
+
+static void OnAppletEvent(APT_HookType event, void *unused)
+{
+    (void)unused;
+    if ((event == APTHOOK_ONSUSPEND || event == APTHOOK_ONSLEEP) && !audioSuspended) {
+        soundSuspend();
+        audioSuspended = true;
+    }
+    if (event == APTHOOK_ONRESTORE || event == APTHOOK_ONWAKEUP)
+        redrawOnReturn = true;
+}
+
+static void ServiceApplet(void)
+{
+    if (!aptMainLoop()) {
+        ExitGame();
+        ExitSDL();
+        exit(0);
+    }
+    if (redrawOnReturn && aptIsActive() && gspHasGpuRight()) {
+        redrawOnReturn = false;
+        ResetBottomTouch();
+        if (audioSuspended) soundResume();
+        audioSuspended = false;
+        SDL_UpdateRect(g_Surface, 0, 0, 0, 0);
+        DrawBottomMap(true);
+    }
+}
+#endif
+
 // 初始化SDL
 int InitSDL(void)
 {
@@ -111,14 +145,6 @@ int InitSDL(void)
         exit(1);
     }
 
-	SDL_N3DSKeyBind(KEY_A, SDLK_RETURN);
-	SDL_N3DSKeyBind(KEY_B, SDLK_ESCAPE);
-	SDL_N3DSKeyBind(KEY_CPAD_UP, SDLK_UP);
-	SDL_N3DSKeyBind(KEY_CPAD_DOWN, SDLK_DOWN);
-	SDL_N3DSKeyBind(KEY_CPAD_LEFT, SDLK_LEFT);
-    SDL_N3DSKeyBind(KEY_CPAD_RIGHT, SDLK_RIGHT);
-    
- 
     SDL_VideoDriverName(tmpstr, 255);
 	JY_Debug("Video Driver: %s\n",tmpstr);
 	
@@ -152,6 +178,10 @@ int ExitSDL(void)
 {
 	int i;
 
+#ifdef __3DS__
+    aptUnhook(&lifecycleHook);
+    FreeBottomMap();
+#endif
     ExitFont();
 
     StopMIDI();
@@ -202,11 +232,18 @@ int InitGame(void)
 
 	*/
 	
-	g_Surface=SDL_SetVideoMode(w,h, g_ScreenBpp, SDL_SWSURFACE | SDL_TOPSCR | SDL_CONSOLEBOTTOM | SDL_FULLSCREEN);
+	g_Surface=SDL_SetVideoMode(w,h, g_ScreenBpp, SDL_SWSURFACE | SDL_TOPSCR);
 	
 	if(g_Surface==NULL)
 		JY_Error("Cannot set video mode");
 
+#ifdef __3DS__
+    InitBottomMap();
+    DrawBottomMap(true);
+    aptHook(&lifecycleHook, OnAppletEvent, NULL);
+    aptSetHomeAllowed(true);
+    aptSetSleepAllowed(true);
+#endif
     Init_Cache();
 	
     JY_PicInit("");        // 初始化贴图cache
@@ -310,6 +347,10 @@ int JY_LoadPicture(const char* str,int x,int y)
 //flag = 0 显示全部表面  =1 按照JY_SetClip设置的矩形显示，如果没有矩形，则不显示
 int JY_ShowSurface(int flag)
 {
+#ifdef __3DS__
+    ServiceApplet();
+    DrawBottomMap(false);
+#endif
 	if(flag==1){
 		if(currentRect>0){
 			SDL_UpdateRects(g_Surface,currentRect,ClipRect);
@@ -324,7 +365,15 @@ int JY_ShowSurface(int flag)
 //延时x毫秒
 int JY_Delay(int x)
 {
-    SDL_Delay(x);
+#ifdef __3DS__
+    while (x > 32) {
+        ServiceApplet();
+        SDL_Delay(32);
+        x -= 32;
+    }
+    ServiceApplet();
+#endif
+    if (x > 0) SDL_Delay(x);
     return 0;
 }
 
@@ -491,6 +540,57 @@ int JY_PlayWAV(const char *filename)
 }
 
 
+#ifdef __3DS__
+static int Get3DSKey(void)
+{
+    static const struct {
+        u32 mask;
+        SDLKey key;
+    } buttons[] = {
+        {KEY_A, SDLK_RETURN},
+        {KEY_B, SDLK_ESCAPE},
+        {KEY_DUP | KEY_CPAD_UP, SDLK_UP},
+        {KEY_DDOWN | KEY_CPAD_DOWN, SDLK_DOWN},
+        {KEY_DLEFT | KEY_CPAD_LEFT, SDLK_LEFT},
+        {KEY_DRIGHT | KEY_CPAD_RIGHT, SDLK_RIGHT},
+    };
+    static u32 previousKeys;
+    static int activeButton = -1;
+    static Uint32 repeatTime;
+    static bool repeating;
+    const u32 keys = hidKeysHeld();
+    const Uint32 now = SDL_GetTicks();
+    int keyPress = -1;
+
+    for (int i = 0; i < (int)(sizeof(buttons) / sizeof(buttons[0])); ++i) {
+        if ((keys & buttons[i].mask) && !(previousKeys & buttons[i].mask)) {
+            activeButton = i;
+            repeatTime = now;
+            repeating = false;
+            keyPress = buttons[i].key;
+        }
+    }
+    previousKeys = keys;
+
+    if (activeButton >= 0 && !(keys & buttons[activeButton].mask))
+        activeButton = -1;
+
+    if (keyPress == -1 && activeButton >= 0 &&
+        buttons[activeButton].key != SDLK_RETURN &&
+        buttons[activeButton].key != SDLK_ESCAPE) {
+        int delay, interval;
+        SDL_GetKeyRepeat(&delay, &interval);
+        if (delay > 0 && now - repeatTime >= (Uint32)(repeating ? interval : delay)) {
+            repeatTime = now;
+            repeating = true;
+            keyPress = buttons[activeButton].key;
+        }
+    }
+
+    return keyPress;
+}
+#endif
+
 // 得到前面按下的字符
 int JY_GetKey()
 {
@@ -501,12 +601,32 @@ int JY_GetKey()
         case SDL_KEYDOWN:  
             keyPress=event.key.keysym.sym;
             break;
+        case SDL_QUIT:
+            KeyFilter(&event);
+            break;
         case SDL_MOUSEMOTION:
             break;
         default: 
             break;
         }
-	}	
+	}
+#ifdef __3DS__
+    // The 3DS SDL event pump scans HID without translating buttons to keys.
+    ServiceApplet();
+    bool wasConfirming = BottomConfirming();
+    restartRequested = PollBottomTouch();
+    while (BottomConfirming()) {
+        SDL_Delay(16);
+        SDL_PumpEvents();
+        ServiceApplet();
+        restartRequested = PollBottomTouch();
+        wasConfirming = true;
+    }
+    if (restartRequested || wasConfirming) return -1;
+    const int buttonPress = Get3DSKey();
+    if (buttonPress != -1)
+        keyPress = buttonPress;
+#endif
 	return keyPress;
 }
 

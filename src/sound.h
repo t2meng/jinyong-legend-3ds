@@ -19,6 +19,7 @@ typedef struct FSOUND_SAMPLE
 	u8* data;
 	u32 size;
 	u32 format;
+	u32 sampleRate;
 	bool used;
 	bool loop;
 } FSOUND_SAMPLE;
@@ -32,6 +33,8 @@ typedef FSOUND_SAMPLE Mix_Music;
 
 void soundInit();
 void soundClose();
+void soundSuspend(void);
+void soundResume(void);
 
 int FSOUND_Init(u32 freq, u32 bpd, u32 unkn);
 
@@ -42,9 +45,6 @@ int FMUSIC_GetMasterVolume(FMUSIC_MODULE* s);
 void FMUSIC_SetMasterVolume(FMUSIC_MODULE* s, u8 volume);
 void FMUSIC_FreeSong(FMUSIC_MODULE* s);
 void FSOUND_SetSFXMasterVolume(u8 volson);
-
-void initSFX(FSOUND_SAMPLE* s);
-void loadSFX(FSOUND_SAMPLE* s, const char* filename, u32 format);
 
 void FSOUND_PlaySound(int chl,FSOUND_SAMPLE* s);
 void FMUSIC_StopSong(FMUSIC_MODULE* s);

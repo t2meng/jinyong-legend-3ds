@@ -101,7 +101,10 @@ int HAPI_GetKey(lua_State *pL)
 {
 	int keyPress;
     keyPress=JY_GetKey();    
-	lua_pushnumber(pL,keyPress);
+	#ifdef __3DS__
+    if (restartRequested) return luaL_error(pL, "Game restart requested");
+#endif
+    lua_pushnumber(pL,keyPress);
 	return 1;
 }
 
@@ -118,6 +121,11 @@ int HAPI_EnableKeyRepeat(lua_State *pL)
 int HAPI_ShowSurface(lua_State *pL)
 {
 	int flag=(int)lua_tonumber(pL,1);
+#ifdef __3DS__
+    if (lua_gettop(pL) >= 3)
+        SetMapPosition(lua_isnumber(pL,2) ? lua_tointeger(pL,2) : -1,
+                       lua_isnumber(pL,3) ? lua_tointeger(pL,3) : -1);
+#endif
     JY_ShowSurface(flag);
 	return 0;
 }
@@ -321,6 +329,9 @@ int HAPI_DrawMMap(lua_State *pL)
 	int mypic=(int)lua_tonumber(pL,3);	
 
     JY_DrawMMap(x,y,mypic);
+#ifdef __3DS__
+    SetMapPosition(x, y);
+#endif
 	return 0;
 }
 

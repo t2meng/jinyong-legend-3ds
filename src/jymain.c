@@ -124,6 +124,8 @@ const struct luaL_reg bytelib [] = {
 
 
 
+bool restartRequested;
+
 // 主程序
 int main(int argc, char *argv[])
 {
@@ -145,13 +147,23 @@ int main(int argc, char *argv[])
 	LoadMB(HZMB_FILE);  //加载汉字字符集转换码表
  
 
-    Lua_Main(pL_main);          //调用Lua主函数，开始游戏
+    for (;;) {
+        restartRequested = false;
+        Lua_Main(pL_main);
+        lua_close(pL_main);
+        ExitGame();
+        if (!restartRequested) break;
+#ifdef __3DS__
+        SetMapPosition(-1, -1);
+#endif
+        JY_PlayMIDI("");
+        JY_SetClip(0, 0, 0, 0);
+        pL_main = lua_open();
+        if (!pL_main) break;
+        luaL_openlibs(pL_main);
+        Lua_Config(pL_main, CONFIG_FILE);
+    }
 
-   //关闭lua
-    lua_close(pL_main);
-
-	ExitGame();       //释放游戏数据
- 
     ExitSDL();        //退出SDL 
 
     return 0;
