@@ -1,6 +1,17 @@
 本版安装 jinyong-legend-3ds.cia 后即可运行。脚本、地图、字体和声音已内置，首次启动无需复制资源到 SD 卡。
 构建命令：make cia（需要 devkitARM、3DS portlibs、Lua 5.1、Python 3 和 makerom）。
 
+苍龙逐日独立版：游戏资源在本仓库 mods/clzr/，与原版共用 3DS 引擎。安装 Pillow、FluidSynth 和 FFmpeg 后运行 make clzr-cia。
+输出 canglong-zhuri-3ds.cia，Title ID 为 0004000000198600，有三个独立存档槽。原版仍用 make cia，Title ID 为 0004000000198500。
+
+Lua 源码和对白文本使用 UTF-8，打包时自动转换为 3DS 引擎使用的 GBK。
+
+自动化测试（在工程根目录运行）
+  python3 tools/test_game.py             检查两版源码、打包后的中文字串和对白索引，需要 Python 3 和 Pillow。
+  python3 tools/test_game.py --emulator   追加苍龙新开档、保存和标题读档测试。先用 make clzr-cia 构建当前版本。
+模拟器测试使用 RetroArch、Azahar 核心、ctrtool 和 makerom。RETROARCH、AZAHAR_CORE、CTRTOOL、MAKEROM 可指定工具路径。
+每次使用新的虚拟 SD 卡。测试成功自动清理，失败时在 build/clzr/regression-* 保留模拟器日志和存档快照。
+
 主要修复的问题/改进点
 1 不能合上3ds待机，会死机
 2 不支持按3ds Home返回

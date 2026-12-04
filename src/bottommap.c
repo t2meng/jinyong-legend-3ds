@@ -11,7 +11,11 @@ extern const unsigned char bottom_buttons_png[];
 extern const u32 bottom_buttons_png_size;
 
 enum { ScreenW = 320, ScreenH = 240, ViewW = 232, ButtonW = 84, ButtonH = 30 };
+#ifdef JY_CLZR
+enum { MapLeft = 0, MapTop = 0, MapWidth = 960, MapHeight = 960 };
+#else
 enum { MapLeft = 38, MapTop = 104, MapWidth = 1085, MapHeight = 1130 };
+#endif
 enum MapZoom { Native, TwoThirds, HalfSize, OneThird, Overview };
 enum ButtonStyle { Jade, Cinnabar, Disabled };
 // Number of half source pixels per screen pixel at each cropped zoom level.
@@ -150,8 +154,13 @@ void InitBottomMap(void)
     if (image) background = SDL_ConvertSurface(image, frame->format, SDL_SWSURFACE);
     SDL_FreeSurface(image);
     buttons = LoadBottomImage(bottom_buttons_png, bottom_buttons_png_size, "buttons");
+#ifdef JY_CLZR
+    overview = IMG_Load("romfs:/pic/overview.png");
+    detail = IMG_Load("romfs:/pic/world.png");
+#else
     overview = LoadBottomImage(map_overview_png, map_overview_png_size, "map overview");
     detail = LoadBottomImage(map_detail_png, map_detail_png_size, "detail map");
+#endif
     if (detail) {
         SDL_PixelFormat *format = detail->format;
         // Stretch between matching RGBA surfaces, then blend the ink over the parchment.
@@ -196,9 +205,13 @@ void DrawBottomMap(bool force)
     bool located = playerX >= 0 && playerX < 480 && playerY >= 0 && playerY < 480;
     bool show = mapVisible && !confirming;
     int x = -1, y = -1;
+#ifdef JY_CLZR
+    int sourceX = playerX * 2 + 1, sourceY = playerY * 2 + 1;
+#else
     // Project world coordinates using the printed origin and 450 ticks.
     int sourceX = located ? 85 + (playerX * 957 + 225) / 450 : 0;
     int sourceY = located ? 145 + (playerY * 1030 + 225) / 450 : 0;
+#endif
     if (show && detail && zoom != Overview) {
         int step = zoomSteps[zoom];
         SDL_Rect crop = {0, 0, mapWindow.w * step / 2, mapWindow.h * step / 2};

@@ -1,1 +1,2 @@
-lua5.1 convertkdef2.lua
+@echo off
+python "%~dp0..\tools\convert_fishedit.py"

@@ -29,6 +29,10 @@ include $(DEVKITARM)/3ds_rules
 #---------------------------------------------------------------------------------
 TARGET		:=	$(notdir $(CURDIR))
 BUILD		:=	build
+ifeq ($(EDITION),clzr)
+TARGET := canglong-zhuri-3ds
+BUILD := build/clzr/objects
+endif
 SOURCES		:=	src
 #DATA		:=	data
 INCLUDES	:=	include src
@@ -44,6 +48,10 @@ CFLAGS	:=	-g -Wall -O2 -mword-relocations \
 			$(ARCH)
 
 CFLAGS	+=	$(INCLUDE) -D__3DS__ -std=c11
+
+ifeq ($(EDITION),clzr)
+CFLAGS += -DJY_CLZR
+endif
 
 CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions -std=gnu++11
 
@@ -63,7 +71,7 @@ LIBDIRS	:= $(CTRULIB) $(PORTLIBS)
 # no real need to edit anything past this point unless you need to add additional
 # rules for different file extensions
 #---------------------------------------------------------------------------------
-ifneq ($(BUILD),$(notdir $(CURDIR)))
+ifneq ($(notdir $(BUILD)),$(notdir $(CURDIR)))
 #---------------------------------------------------------------------------------
 
 export OUTPUT	:=	$(CURDIR)/$(TARGET)
@@ -133,6 +141,18 @@ endif
 
 #---------------------------------------------------------------------------------
 all: $(BUILD)
+
+.PHONY: clzr-cia clzr-engine
+clzr-cia:
+	@$(MAKE) --no-print-directory EDITION=clzr clzr-engine
+	@python3 tools/build_clzr.py
+
+ifeq ($(EDITION),clzr)
+clzr-engine:
+	@mkdir -p $(BUILD)
+	@$(MAKE) --no-print-directory -C $(BUILD) -f $(TOPDIR)/Makefile $(OUTPUT).elf
+	@$(STRIP) $(OUTPUT).elf -o build/clzr/engine.elf
+endif
 
 $(BUILD):
 	@python3 tools/stage_romfs.py

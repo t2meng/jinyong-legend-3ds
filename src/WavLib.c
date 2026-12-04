@@ -92,8 +92,10 @@ WAVInfo_t WAV_Open(const char *File) {
     Error("calloc failed");
  
   /* Open the file for binary reads */
-  if((f=fopen(File,"rb"))==NULL) 
-    Error("fopen failed");
+  if ((f = fopen(File, "rb")) == NULL) {
+    free(W);
+    return NULL;
+  }
 
   /* Read the header block */
   if(fread(&W->WAVHead,1,sizeof(WAVHeader_t),f)!=sizeof(WAVHeader_t))

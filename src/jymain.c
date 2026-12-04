@@ -48,6 +48,11 @@ static int IsDebug=0;         //是否打开跟踪文件
 
 static char JYMain_Lua[255];  //lua主函数
 
+#ifdef JY_CLZR
+#define SD_SAVE_DIR "sdmc:/3ds/canglong-zhuri-saves"
+#else
+#define SD_SAVE_DIR "sdmc:/3ds/jinyong-legend-saves"
+#endif
 static bool nativeSave;
 
 static int LogLuaCrash(lua_State *L)
@@ -171,7 +176,7 @@ int main(int argc, char *argv[])
     if (!nativeSave) {
         // A standalone 3DSX has no title save archive.
         mkdir("sdmc:/3ds", 0777);
-        mkdir("sdmc:/3ds/jinyong-legend-saves", 0777);
+        mkdir(SD_SAVE_DIR, 0777);
     }
 
 	//初始化lua
@@ -217,7 +222,7 @@ int Lua_Main(lua_State *pL_main)
 {
 	int result=0; 
  
-    lua_pushstring(pL_main, nativeSave ? "save:/" : "sdmc:/3ds/jinyong-legend-saves/");
+    lua_pushstring(pL_main, nativeSave ? "save:/" : SD_SAVE_DIR "/");
     lua_setglobal(pL_main, "SavePath");
 
     //注册lua函数
