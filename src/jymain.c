@@ -6,8 +6,10 @@
 
 #include <stdio.h>
 #include <time.h>
+#include <sys/stat.h>
 
 #include "jymain.h"
+#include "diagnostics.h"
 
 // 全程变量
 
@@ -46,9 +48,31 @@ static int IsDebug=0;         //是否打开跟踪文件
 
 static char JYMain_Lua[255];  //lua主函数
 
+static bool nativeSave;
+
+static int LogLuaCrash(lua_State *L)
+{
+    if (restartRequested) return 0;
+    const char *trace = luaL_checkstring(L, 1);
+    diagnosticsCrash("\nLua error:\n");
+    diagnosticsCrash(trace);
+    diagnosticsCrash("\n");
+    diagnosticsLog("ERROR", trace);
+    return 0;
+}
+
+static int CommitSave(lua_State *L)
+{
+    if (nativeSave && R_FAILED(archiveCommitSaveData("save")))
+        return luaL_error(L, "Could not commit game save");
+    return 0;
+}
+
 //定义的lua接口函数名
 const struct luaL_reg jylib [] = {
       {"Debug", HAPI_Debug},
+      {"CommitSave", CommitSave},
+      {"LogCrash", LogLuaCrash},
 
       {"GetKey", HAPI_GetKey},
       {"EnableKeyRepeat", HAPI_EnableKeyRepeat},
@@ -131,8 +155,24 @@ int main(int argc, char *argv[])
 {
 	lua_State *pL_main;
 
-	remove(DEBUG_FILE);
-    freopen(ERROR_FILE,"wt",stderr);    //设置stderr输出到文件
+	diagnosticsInit();
+    if (R_FAILED(romfsInit())) return 1;
+    FS_Path empty = fsMakePath(PATH_EMPTY, "");
+    if (!envIsHomebrew()) {
+        Result rc = archiveMount(ARCHIVE_SAVEDATA, empty, "save");
+        // FS reports 340 for an unformatted archive.
+        if (R_FAILED(rc) && R_DESCRIPTION(rc) == 340) {
+            rc = FSUSER_FormatSaveData(ARCHIVE_SAVEDATA, empty, 49152, 8, 64, 17, 67, false);
+            if (R_SUCCEEDED(rc)) rc = archiveMount(ARCHIVE_SAVEDATA, empty, "save");
+        }
+        if (R_FAILED(rc)) return 1;
+        nativeSave = true;
+    }
+    if (!nativeSave) {
+        // A standalone 3DSX has no title save archive.
+        mkdir("sdmc:/3ds", 0777);
+        mkdir("sdmc:/3ds/jinyong-legend-saves", 0777);
+    }
 
 	//初始化lua
 	pL_main=lua_open();
@@ -164,7 +204,9 @@ int main(int argc, char *argv[])
         Lua_Config(pL_main, CONFIG_FILE);
     }
 
-    ExitSDL();        //退出SDL 
+    if (nativeSave) archiveUnmount("save");
+    ExitSDL();
+    romfsExit();        //退出SDL 
 
     return 0;
 }
@@ -175,6 +217,9 @@ int Lua_Main(lua_State *pL_main)
 {
 	int result=0; 
  
+    lua_pushstring(pL_main, nativeSave ? "save:/" : "sdmc:/3ds/jinyong-legend-saves/");
+    lua_setglobal(pL_main, "SavePath");
+
     //注册lua函数
     luaL_register(pL_main,"lib", jylib);
     luaL_register(pL_main, "Byte", bytelib);
@@ -285,31 +330,21 @@ int getfieldstr(lua_State *pL,const char *key,char *str)
 
 
 // 调试函数
-// 输出到debug.txt中
+// 输出到调试器
 int JY_Debug(const char * fmt,...)
 {
-    time_t t;
-	FILE *fp;
-    struct tm *newtime;
-    va_list argptr;
-	char string[1024];
-	// concatenate all the arguments in one string
-	va_start(argptr, fmt);
-	vsnprintf(string, sizeof(string), fmt, argptr);
-	va_end(argptr);
-    if(IsDebug==0){
-        return 0;
-	}
-
-	fp=fopen(DEBUG_FILE,"a+t");
-	time(&t);
-    newtime=localtime(&t);
-	fprintf(fp,"%02d:%02d:%02d %s\n",newtime->tm_hour,newtime->tm_min,newtime->tm_sec,string);
- 	fclose(fp);
-	return 0;
+    if (!IsDebug) return 0;
+    char message[1024];
+    va_list args;
+    va_start(args, fmt);
+    vsnprintf(message, sizeof(message), fmt, args);
+    va_end(args);
+    diagnosticsLog("DEBUG", message);
+    svcOutputDebugString(message, strlen(message));
+    return 0;
 }
 // 调试函数
-// 输出到error.txt中
+// 输出到标准错误流
 int JY_Error(const char * fmt,...)
 {
     time_t t;
@@ -323,6 +358,7 @@ int JY_Error(const char * fmt,...)
 	va_end(argptr);
     
 	time(&t);
+    diagnosticsLog("ERROR", string);
     newtime=localtime(&t);
 	fprintf(stderr,"%02d:%02d:%02d %s\n",newtime->tm_hour,newtime->tm_min,newtime->tm_sec,string);
  	fflush(stderr);

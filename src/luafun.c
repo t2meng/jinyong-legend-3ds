@@ -153,7 +153,7 @@ int HAPI_Debug(lua_State *pL)
  
 	const char *str=lua_tostring(pL,1);
    
-	 JY_Debug(str);
+	 JY_Debug("%s", str ? str : "");
 
 	return 0;
 }
@@ -385,7 +385,8 @@ int HAPI_SaveSMap(lua_State *pL)
 	const char *Sfilename=lua_tostring(pL,1);
 	const char *Dfilename=lua_tostring(pL,2); 
     
-	JY_SaveSMap(Sfilename,Dfilename);
+	if (JY_SaveSMap(Sfilename,Dfilename) != 0)
+        return luaL_error(pL, "Could not write scene or event save data");
 	return 0;
 }
 
@@ -600,13 +601,10 @@ int Byte_savefile(lua_State *pL)
 	int length=(int)lua_tonumber(pL,4);
 
 	FILE *fp;
-    if((fp=fopen(filename,"r+b"))==NULL){
-        JY_Error("file not open ---%s",filename);
-		return 1;
-	}
-	fseek(fp,start,SEEK_SET);
-    fwrite(p,1,length,fp);
-	fclose(fp);
+    fp = fopen(filename, start == 0 ? "wb" : "r+b");
+    if (!fp) return luaL_error(pL, "Cannot open %s for writing", filename);
+    bool ok = fseek(fp, start, SEEK_SET) == 0 && fwrite(p, 1, length, fp) == (size_t)length;
+    if (fclose(fp) != 0 || !ok) return luaL_error(pL, "Cannot write %s", filename);
 	return 0;
 }
 

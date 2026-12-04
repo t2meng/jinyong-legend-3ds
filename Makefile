@@ -32,7 +32,7 @@ BUILD		:=	build
 SOURCES		:=	src
 #DATA		:=	data
 INCLUDES	:=	include src
-#ROMFS		:=	romfs
+ROMFS := build/romfs
 
 #---------------------------------------------------------------------------------
 # options for code generation
@@ -40,7 +40,7 @@ INCLUDES	:=	include src
 ARCH	:=	-march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
 
 CFLAGS	:=	-g -Wall -O2 -mword-relocations \
-			-fomit-frame-pointer -ffunction-sections \
+			-funwind-tables -fomit-frame-pointer -ffunction-sections \
 			$(ARCH)
 
 CFLAGS	+=	$(INCLUDE) -D__3DS__ -std=c11
@@ -48,7 +48,7 @@ CFLAGS	+=	$(INCLUDE) -D__3DS__ -std=c11
 CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions -std=gnu++11
 
 ASFLAGS	:=	-g $(ARCH)
-LDFLAGS	=	-specs=3dsx.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
+LDFLAGS	=	-specs=3dsx.specs -Wl,--wrap=abort -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 
 LIBS	:= -lcitro3d -lctru -lm -lbz2 -lSDL -lSDL_ttf -lSDL_image -lfreetype -lctru -lSDL -lpng -lz -lbz2 -lcitro3d -ljpeg -lctru -llua5.1 -lm
 
@@ -135,6 +135,7 @@ endif
 all: $(BUILD)
 
 $(BUILD):
+	@python3 tools/stage_romfs.py
 	@[ -d $@ ] || mkdir -p $@
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
 
@@ -160,6 +161,7 @@ DEPENDS	:=	$(OFILES:.o=.d)
 # main targets
 #---------------------------------------------------------------------------------
 ifeq ($(strip $(NO_SMDH)),)
+$(OUTPUT).3dsx: $(TOPDIR)/build/romfs/script/oldtalk.idx
 $(OUTPUT).3dsx	:	$(OUTPUT).elf $(OUTPUT).smdh
 else
 $(OUTPUT).3dsx	:	$(OUTPUT).elf

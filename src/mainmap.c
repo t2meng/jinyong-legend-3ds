@@ -618,53 +618,31 @@ int JY_LoadSMap(const char *Sfilename,const char*tmpfilename, int num,int x_max,
 //保存S*D*
 int JY_SaveSMap(const char *Sfilename,const char *Dfilename)
 {
-    FILE *fp,*fp2;
-    int i; 
-    
-	if(pS==NULL)
-		return 0;
-
-    if(g_LoadFullS==0){    //读取部分S时的保存
-        WriteS(currentS);
-        currentS=-1;
-	    if((fp=fopen(Sfilename,"wb"))==NULL){
-            JY_Error("file not open ---%s",Sfilename);
-		    return 0;
-	    }
-	    if((fp2=fopen(TempS_filename,"rb"))==NULL){
-            JY_Error("JY_LoadSMap error:file not open ---%s",TempS_filename);
-		    return 0;
-	    }
-        for(i=0;i<S_Num;i++){
-            fread(pS,2,S_XMax*S_YMax*6,fp2);
-            fwrite(pS,2,S_XMax*S_YMax*6,fp);
-        }
-	    fclose(fp);
-        fclose(fp2);
+    if (!pS || !pD) return -1;
+    size_t layerSize = (size_t)S_XMax * S_YMax * 6;
+    FILE *out = fopen(Sfilename, "wb");
+    if (!out) return -1;
+    bool ok;
+    if (g_LoadFullS) {
+        size_t count = layerSize * S_Num;
+        ok = fwrite(pS, sizeof(*pS), count, out) == count;
+    } else {
+        ok = currentS < 0 || WriteS(currentS) == 0;
+        currentS = -1;
+        FILE *in = fopen(TempS_filename, "rb");
+        ok = ok && in;
+        for (int i = 0; ok && i < S_Num; ++i)
+            ok = fread(pS, sizeof(*pS), layerSize, in) == layerSize &&
+                 fwrite(pS, sizeof(*pS), layerSize, out) == layerSize;
+        if (in) fclose(in);
     }
-    else{
-	    if((fp=fopen(Sfilename,"wb"))==NULL){
-            JY_Error("file not open ---%s",Sfilename);
-		    return 0;
-	    }
- 
-        fwrite(pS,2,S_XMax*S_YMax*6*S_Num,fp);
- 	    fclose(fp);
-    }
+    if (fclose(out) != 0 || !ok) return -1;
 
-
-	if(pD==NULL)
-		return 0;
-    
-	if((fp=fopen(Dfilename,"wb"))==NULL){
-        JY_Error("file not open ---%s",Dfilename);
-		return 0;
-	}
- 
-    fwrite(pD,2,D_Num1*D_Num2*S_Num,fp);
-    fclose(fp);
-
-    return 0;
+    out = fopen(Dfilename, "wb");
+    if (!out) return -1;
+    size_t count = (size_t)D_Num1 * D_Num2 * S_Num;
+    ok = fwrite(pD, sizeof(*pD), count, out) == count;
+    return fclose(out) == 0 && ok ? 0 : -1;
 }
 
 int JY_UnloadSMap()
@@ -704,13 +682,12 @@ int WriteS(int id)
 
 	if((fp=fopen(TempS_filename,"r+b"))==NULL){
         JY_Error("JY_LoadSMap error:file not open ---%s",TempS_filename);
-		return 0;
+		return -1;
 	}
-    fseek(fp,S_XMax*S_YMax*6*2*id,SEEK_SET);
-    fwrite(pS,2,S_XMax*S_YMax*6,fp);
- 	fclose(fp);
-    
-    return 0;
+    size_t count = (size_t)S_XMax * S_YMax * 6;
+    bool ok = fseek(fp, count * sizeof(*pS) * id, SEEK_SET) == 0 &&
+              fwrite(pS, sizeof(*pS), count, fp) == count;
+    return fclose(fp) == 0 && ok ? 0 : -1;
 }
 
 //取s的值

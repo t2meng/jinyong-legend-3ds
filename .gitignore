@@ -6,3 +6,5 @@ build/
 *.cia
 *.elf
 .vscode/settings.json
+dumps/
+games/

@@ -92,13 +92,83 @@ function SetGlobal()   --设置游戏内部使用的全程变量
 end
 
 function JY_Main()        --主程序入口
-	os.remove("debug.txt");        --清除以前的debug输出
     xpcall(JY_Main_sub,myErrFun);     --捕获调用错误
 end
 
 function myErrFun(err)      --错误处理，打印错误信息
-    lib.Debug(err);                 --输出错误信息
-    lib.Debug(debug.traceback());   --输出调用堆栈信息
+    lib.LogCrash(debug.traceback(tostring(err), 2));
+end
+
+local function hasSave(id, directory)
+    directory = directory or SavePath
+    local index = Byte.create(24)
+    Byte.loadfile(index, CC.R_IDXFilename[id], 0, 24)
+    local scenes = math.floor((Byte.get32(index, 12) - Byte.get32(index, 8)) / CC.SceneSize)
+    local sizes = {
+        r = Byte.get32(index, 20),
+        s = scenes * CC.SWidth * CC.SHeight * 6 * 2,
+        d = scenes * CC.DNum * 11 * 2,
+    }
+    for prefix, size in pairs(sizes) do
+        local file = io.open(directory .. prefix .. id .. ".grp", "rb")
+        if not file then return false end
+        local length = file:seek("end")
+        file:close()
+        if length ~= size then return false end
+    end
+    return true
+end
+
+local function fileExists(path)
+    local file = io.open(path, "rb")
+    if not file then return false end
+    file:close()
+    return true
+end
+
+local function copySaveFile(source, destination)
+    local input = assert(io.open(source, "rb"))
+    local output, err = io.open(destination, "wb")
+    if not output then input:close(); error(err) end
+    local ok, message = pcall(function()
+        for chunk in function() return input:read(32768) end do
+            assert(output:write(chunk))
+        end
+    end)
+    input:close()
+    local closed, closeError = output:close()
+    assert(ok, message)
+    assert(closed, closeError)
+end
+
+local function importLegacySlot(id)
+    local legacy = "sdmc:/3ds/jy/data/"
+    if hasSave(id) or not hasSave(id, legacy) then return end
+
+    local names = {"r" .. id .. ".grp", "s" .. id .. ".grp", "d" .. id .. ".grp"}
+    local marker = SavePath .. "import" .. id .. ".tmp"
+    if not fileExists(marker) then
+        for _, name in ipairs(names) do
+            if fileExists(SavePath .. name) then return end
+        end
+        assert(assert(io.open(marker, "wb")):close())
+    end
+    -- Only the importer may retry a partially copied slot.
+    for _, name in ipairs(names) do
+        copySaveFile(legacy .. name, SavePath .. name)
+    end
+    assert(hasSave(id), "Incomplete imported slot")
+    assert(os.remove(marker))
+    lib.CommitSave()
+end
+
+local function showSavedSlots(menu)
+    local count = 0
+    for id = 1, 3 do
+        menu[id][3] = hasSave(id) and 1 or 0
+        count = count + menu[id][3]
+    end
+    return count
 end
 
 function JY_Main_sub()        --真正的游戏主程序入口
@@ -106,8 +176,10 @@ function JY_Main_sub()        --真正的游戏主程序入口
     SetGlobalConst();    --设置全程变量CC, 程序使用的常量
     SetGlobal();         --设置全程变量JY
 
-    GenTalkIdx();        --生成对话idx
-
+    for id = 1, 3 do
+        local ok, err = pcall(importLegacySlot, id)
+        if not ok then lib.Debug("Save import " .. id .. ": " .. tostring(err)) end
+    end
     SetModify();         --设置对函数的修改，定义新的物品，事件等等
 
     --禁止访问全程变量
@@ -140,6 +212,7 @@ function JY_Main_sub()        --真正的游戏主程序入口
 	              {"离开游戏",nil,1}  };
 	local menux=(CC.ScreenW-4*CC.StartMenuFontSize-2*CC.MenuBorderPixel)/2
 
+	if not (hasSave(1) or hasSave(2) or hasSave(3)) then menu[2][3] = 0 end
 	local menuReturn=ShowMenu(menu,3,0,menux,CC.StartMenuY,0,0,0,0,CC.StartMenuFontSize,C_STARTMENU, C_RED)
 
     if menuReturn == 1 then        --重新开始游戏
@@ -175,7 +248,8 @@ function JY_Main_sub()        --真正的游戏主程序入口
 
 	    local menux=(CC.ScreenW-3*CC.StartMenuFontSize-2*CC.MenuBorderPixel)/2
 
-    	local r=ShowMenu(loadMenu,3,0,menux,CC.StartMenuY,0,0,0,0,CC.StartMenuFontSize,C_STARTMENU, C_RED)
+    	showSavedSlots(loadMenu)
+        local r=ShowMenu(loadMenu,3,0,menux,CC.StartMenuY,0,0,0,0,CC.StartMenuFontSize,C_STARTMENU, C_RED)
 		Cls();
 		DrawString(menux,CC.StartMenuY,"请稍候...",C_RED,CC.StartMenuFontSize);
 		ShowScreen();
@@ -634,6 +708,7 @@ function Menu_SaveRecord()         --保存进度菜单
         DrawStrBox(CC.MainSubMenuX2,CC.MainSubMenuY,"请稍候......",C_WHITE,CC.DefaultFont);
         ShowScreen();
         SaveRecord(r);
+        DrawStrBoxWaitKey("保存成功", C_WHITE, CC.DefaultFont, 1);
         Cls(CC.MainSubMenuX2,CC.MainSubMenuY,CC.ScreenW,CC.ScreenH);
 	end
     return 0;
@@ -644,6 +719,10 @@ function Menu_ReadRecord()        --读取进度菜单
 	local menu={ {"进度一",nil,1},
                  {"进度二",nil,1},
                  {"进度三",nil,1},  };
+    if showSavedSlots(menu) == 0 then
+        DrawStrBoxWaitKey("没有可读取的存档", C_WHITE, CC.DefaultFont, 1)
+        return 0
+    end
     local r=ShowMenu(menu,3,0,CC.MainSubMenuX2,CC.MainSubMenuY,0,0,1,1,CC.DefaultFont,C_ORANGE, C_WHITE);
 
     if r == 0 then
@@ -1565,8 +1644,14 @@ end
 --
 --这里是先把数据读入Byte数组中。然后定义访问相应表的方法，在访问表时直接从数组访问。
 --与以前的实现相比，从文件中读取和保存到文件的时间显著加快。而且内存占用少了
+local function recordPath(dir, template)
+    return dir .. template:match("[^/]+$")
+end
+
 function LoadRecord(id)       -- 读取游戏进度
     local t1=lib.GetTime();
+    local dir = id == 0 and CONFIG.DataPath or SavePath
+    local rfile = recordPath(dir, CC.R_GRPFilename[id])
 
     --读取R*.idx文件
     local data=Byte.create(6*4);
@@ -1580,7 +1665,7 @@ function LoadRecord(id)       -- 读取游戏进度
 
     --读取R*.grp文件
     JY.Data_Base=Byte.create(idx[1]-idx[0]);              --基本数据
-    Byte.loadfile(JY.Data_Base,CC.R_GRPFilename[id],idx[0],idx[1]-idx[0]);
+    Byte.loadfile(JY.Data_Base,rfile,idx[0],idx[1]-idx[0]);
 
     --设置访问基本数据的方法，这样就可以用访问表的方式访问了。而不用把二进制数据转化为表。节约加载时间和空间
 	local meta_t={
@@ -1598,7 +1683,7 @@ function LoadRecord(id)       -- 读取游戏进度
     JY.PersonNum=math.floor((idx[2]-idx[1])/CC.PersonSize);   --人物
 
 	JY.Data_Person=Byte.create(CC.PersonSize*JY.PersonNum);
-	Byte.loadfile(JY.Data_Person,CC.R_GRPFilename[id],idx[1],CC.PersonSize*JY.PersonNum);
+	Byte.loadfile(JY.Data_Person,rfile,idx[1],CC.PersonSize*JY.PersonNum);
 
 	for i=0,JY.PersonNum-1 do
 		JY.Person[i]={};
@@ -1616,7 +1701,7 @@ function LoadRecord(id)       -- 读取游戏进度
 
     JY.ThingNum=math.floor((idx[3]-idx[2])/CC.ThingSize);     --物品
 	JY.Data_Thing=Byte.create(CC.ThingSize*JY.ThingNum);
-	Byte.loadfile(JY.Data_Thing,CC.R_GRPFilename[id],idx[2],CC.ThingSize*JY.ThingNum);
+	Byte.loadfile(JY.Data_Thing,rfile,idx[2],CC.ThingSize*JY.ThingNum);
 	for i=0,JY.ThingNum-1 do
 		JY.Thing[i]={};
 		local meta_t={
@@ -1633,7 +1718,7 @@ function LoadRecord(id)       -- 读取游戏进度
 
     JY.SceneNum=math.floor((idx[4]-idx[3])/CC.SceneSize);     --场景
 	JY.Data_Scene=Byte.create(CC.SceneSize*JY.SceneNum);
-	Byte.loadfile(JY.Data_Scene,CC.R_GRPFilename[id],idx[3],CC.SceneSize*JY.SceneNum);
+	Byte.loadfile(JY.Data_Scene,rfile,idx[3],CC.SceneSize*JY.SceneNum);
 	for i=0,JY.SceneNum-1 do
 		JY.Scene[i]={};
 		local meta_t={
@@ -1650,7 +1735,7 @@ function LoadRecord(id)       -- 读取游戏进度
 
     JY.WugongNum=math.floor((idx[5]-idx[4])/CC.WugongSize);     --武功
 	JY.Data_Wugong=Byte.create(CC.WugongSize*JY.WugongNum);
-	Byte.loadfile(JY.Data_Wugong,CC.R_GRPFilename[id],idx[4],CC.WugongSize*JY.WugongNum);
+	Byte.loadfile(JY.Data_Wugong,rfile,idx[4],CC.WugongSize*JY.WugongNum);
 	for i=0,JY.WugongNum-1 do
 		JY.Wugong[i]={};
 		local meta_t={
@@ -1667,7 +1752,7 @@ function LoadRecord(id)       -- 读取游戏进度
 
     JY.ShopNum=math.floor((idx[6]-idx[5])/CC.ShopSize);     --小宝商店
 	JY.Data_Shop=Byte.create(CC.ShopSize*JY.ShopNum);
-	Byte.loadfile(JY.Data_Shop,CC.R_GRPFilename[id],idx[5],CC.ShopSize*JY.ShopNum);
+	Byte.loadfile(JY.Data_Shop,rfile,idx[5],CC.ShopSize*JY.ShopNum);
 	for i=0,JY.ShopNum-1 do
 		JY.Shop[i]={};
 		local meta_t={
@@ -1683,7 +1768,7 @@ function LoadRecord(id)       -- 读取游戏进度
 
     end
 
-    lib.LoadSMap(CC.S_Filename[id],CC.TempS_Filename,JY.SceneNum,CC.SWidth,CC.SHeight,CC.D_Filename[id],CC.DNum,11);
+    lib.LoadSMap(recordPath(dir, CC.S_Filename[id]),CC.TempS_Filename,JY.SceneNum,CC.SWidth,CC.SHeight,recordPath(dir, CC.D_Filename[id]),CC.DNum,11);
 	collectgarbage();
 
 	lib.Debug(string.format("Loadrecord time=%d",lib.GetTime()-t1));
@@ -1694,6 +1779,7 @@ end
 function SaveRecord(id)         -- 写游戏进度
     --读取R*.idx文件
     local t1=lib.GetTime();
+    local rfile = recordPath(SavePath, CC.R_GRPFilename[id])
 
     local data=Byte.create(6*4);
     Byte.loadfile(data,CC.R_IDXFilename[id],0,6*4);
@@ -1705,19 +1791,20 @@ function SaveRecord(id)         -- 写游戏进度
 	end
 
     --写R*.grp文件
-    Byte.savefile(JY.Data_Base,CC.R_GRPFilename[id],idx[0],idx[1]-idx[0]);
+    Byte.savefile(JY.Data_Base,rfile,idx[0],idx[1]-idx[0]);
 
-	Byte.savefile(JY.Data_Person,CC.R_GRPFilename[id],idx[1],CC.PersonSize*JY.PersonNum);
+	Byte.savefile(JY.Data_Person,rfile,idx[1],CC.PersonSize*JY.PersonNum);
 
-	Byte.savefile(JY.Data_Thing,CC.R_GRPFilename[id],idx[2],CC.ThingSize*JY.ThingNum);
+	Byte.savefile(JY.Data_Thing,rfile,idx[2],CC.ThingSize*JY.ThingNum);
 
-	Byte.savefile(JY.Data_Scene,CC.R_GRPFilename[id],idx[3],CC.SceneSize*JY.SceneNum);
+	Byte.savefile(JY.Data_Scene,rfile,idx[3],CC.SceneSize*JY.SceneNum);
 
-	Byte.savefile(JY.Data_Wugong,CC.R_GRPFilename[id],idx[4],CC.WugongSize*JY.WugongNum);
+	Byte.savefile(JY.Data_Wugong,rfile,idx[4],CC.WugongSize*JY.WugongNum);
 
-	Byte.savefile(JY.Data_Shop,CC.R_GRPFilename[id],idx[5],CC.ShopSize*JY.ShopNum);
+	Byte.savefile(JY.Data_Shop,rfile,idx[5],CC.ShopSize*JY.ShopNum);
 
-    lib.SaveSMap(CC.S_Filename[id],CC.D_Filename[id]);
+    lib.SaveSMap(recordPath(SavePath, CC.S_Filename[id]), recordPath(SavePath, CC.D_Filename[id]));
+    lib.CommitSave()
     lib.Debug(string.format("SaveRecord time=%d",lib.GetTime()-t1));
 
 end
@@ -2924,29 +3011,7 @@ function instruct_1(talkid,headid,flag)        --对话
     TalkEx(s,headid,flag);
 end
 
---根据oldtalk.grp文件来idx索引文件。供后面读对话使用
-function GenTalkIdx()         --生成对话索引文件
-	os.remove(CC.TalkIdxFile);
-	local p=io.open(CC.TalkIdxFile,"w");
-	p:close();
 
-	p=io.open(CC.TalkGrpFile,"r");
-	local num=0
-	for line in p:lines() do
-	    num=num+1;
-	end
-    p:seek("set",0);
-	local data=Byte.create(num*4);
-
-	for i=0,num-1 do
-	    local talk=p:read("*line");
-		local offset=p:seek();
-		Byte.set32(data,i*4,offset);
-	end
-    p:close();
-
-	Byte.savefile(data,CC.TalkIdxFile,0,num*4);
-end
 
 --从old_talk.lua中读取编号为talkid的字符串。
 --需要的时候读取，可以节约内存占用，不用再把整个文件读入内存数据了。
@@ -3182,7 +3247,8 @@ function instruct_15()          --game over
                      {"载入进度三",nil,1},
                      {"回家睡觉去",nil,1} };
     local y=CC.ScreenH-4*(CC.DefaultFont+CC.RowPixel)-10;
-    local r=ShowMenu(loadMenu,4,0,x,y,0,0,0,0,CC.DefaultFont,C_ORANGE, C_WHITE)
+    showSavedSlots(loadMenu)
+        local r=ShowMenu(loadMenu,4,0,x,y,0,0,0,0,CC.DefaultFont,C_ORANGE, C_WHITE)
 
     if r<4 then
         LoadRecord(r);

@@ -8,7 +8,8 @@
 #include <string.h>
 #include "WavLib.h"
 
-#define Error(a) {fprintf(stderr,a);abort();}
+#include "diagnostics.h"
+#define Error(a) do { diagnosticsLog("ERROR", a); abort(); } while (0)
 
 /* RIFF Definition */
 /* Taken from Assignment handout

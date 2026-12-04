@@ -70,7 +70,7 @@ function SetGlobalConst()
 				  CONFIG.DataPath .. "s2.grp",
 				  CONFIG.DataPath .. "s3.grp",};
 
-   CC.TempS_Filename=CONFIG.DataPath .. "allsinbk.grp";
+   CC.TempS_Filename=SavePath .. "allsinbk.grp";
 
    CC.D_Filename={[0]=CONFIG.DataPath .. "alldef.grp",
                    CONFIG.DataPath .. "d1.grp",

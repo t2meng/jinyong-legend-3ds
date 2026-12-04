@@ -17,10 +17,8 @@
     #define ERROR_FILE "e:\\data\\jy\\error.txt"
     #define HZMB_FILE "e:\\data\\jy\\hzmb.dat"
 #elif defined(__3DS__)
-    #define CONFIG_FILE "sdmc:/3ds/jy/config.lua"
-    #define DEBUG_FILE "sdmc:/3ds/jy/debug.txt"
-    #define ERROR_FILE "sdmc:/3ds/jy/error.txt"
-    #define HZMB_FILE "sdmc:/3ds/jy/hzmb.dat"
+    #define CONFIG_FILE "romfs:/config.lua"
+    #define HZMB_FILE "romfs:/hzmb.dat"
 #else
 
     #define CONFIG_FILE "config.lua"

@@ -112,7 +112,7 @@ void ResetBottomTouch(void)
 
 static void Caption(SDL_Rect box, const char *text, int size, SDL_Color color)
 {
-    TTF_Font *font = GetFont("sdmc:/3ds/jy/font/simsun.ttf", size);
+    TTF_Font *font = GetFont("romfs:/font/simsun.ttf", size);
     SDL_Surface *label = font ? TTF_RenderUTF8_Blended(font, text, color) : NULL;
     if (label) {
         SDL_Rect pos = {box.x + (box.w-label->w)/2, box.y + (box.h-label->h)/2, 0, 0};

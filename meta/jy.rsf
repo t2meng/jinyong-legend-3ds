@@ -7,7 +7,7 @@ BasicInfo:
  
 RomFs:
   # Specifies the root path of the file system to include in the ROM.
-  RootPath                : ""
+  RootPath                : "build/romfs"
  
 TitleInfo:
   UniqueId                : 0x1985
@@ -186,7 +186,7 @@ AccessControlInfo:
  
  
 SystemControlInfo:
-  SaveDataSize: 128KB # It doesn't use any save data.
+  SaveDataSize: 32MB
   RemasterVersion: 0
   StackSize: 0x40000
   # JumpId: 0
