@@ -540,7 +540,7 @@ function SetGlobalConst()
 	end
 
     CC.StartMenuY=CC.ScreenH-3*(CC.StartMenuFontSize+CC.RowPixel)-20;
-	CC.NewGameY=CC.ScreenH-4*(CC.NewGameFontSize+CC.RowPixel)-10;
+	CC.NewGameY=CC.ScreenH-6*(CC.NewGameFontSize+CC.RowPixel)-10;
 
 	--子菜单的开始坐标
 	CC.MainSubMenuX=CC.MainMenuX+2*CC.MenuBorderPixel+2*CC.DefaultFont+5;       --主菜单为两个汉字

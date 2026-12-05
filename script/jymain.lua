@@ -332,6 +332,16 @@ function NewGame()     --选择新游戏，设置主角初始属性
         i=0; y1=y1+h;
         DrawAttrib("拳掌","拳掌功夫"); DrawAttrib("御剑","御剑能力");  DrawAttrib("耍刀","耍刀技巧"); DrawAttrib("暗器","暗器技巧");
 
+        i=0; y1=y1+h;
+        DrawAttrib("资质","资质"); DrawAttrib("抗毒","抗毒能力");
+        DrawString(x1+2*w,y1,"特殊兵器",C_RED,fontsize);
+        DrawString(x1+3*w,y1,tostring(JY.Person[0]["特殊兵器"]),C_WHITE,fontsize);
+        y1=y1+h;
+        DrawString(x1,y1,"内力性质",C_RED,fontsize);
+        DrawString(x1+w,y1,JY.Person[0]["内力性质"]==0 and "阴" or "阳",C_WHITE,fontsize);
+        DrawString(x1+2*w,y1,"生命增长",C_RED,fontsize);
+        DrawString(x1+3*w,y1,tostring(JY.Person[0]["生命增长"]),C_WHITE,fontsize);
+
         ShowScreen();
 
 		local menu={{"是 ",nil,1},

@@ -15,8 +15,38 @@ function ShowMenu(items,...)
     end
     return originalMenu(items,...)
 end
+local originalNewGame, originalDraw = NewGame, DrawString
+local preview, rolls
+function NewGame()
+    rolls = 0
+    preview = {}
+    local label
+    DrawString = function(x,y,text,color,size)
+        if color==C_RED then
+            label = text
+        elseif color==C_WHITE and label then
+            preview[label] = text:match("^%s*(.-)%s*$")
+            label = nil
+        end
+        return originalDraw(x,y,text,color,size)
+    end
+    originalNewGame()
+    DrawString = originalDraw
+    preview = nil
+    assert(rolls==2)
+end
 function ShowMenu2(items,...)
-    if items[1][1]=="是 " then keys = {VK_LEFT,VK_RETURN} end
+    if items[1][1]=="是 " and preview then
+        local p = JY.Person[0]
+        for _,label in ipairs({"资质","生命增长","特殊兵器"}) do
+            assert(preview[label]==tostring(p[label]),label)
+        end
+        assert(preview["抗毒"]==tostring(p["抗毒能力"]))
+        assert(preview["内力性质"]==(p["内力性质"]==0 and "阴" or "阳"))
+        rolls = rolls + 1
+        preview = {}
+        keys = rolls==1 and {VK_RETURN} or {VK_LEFT,VK_RETURN}
+    end
     return originalHorizontal(items,...)
 end
 local function snapshot(name)

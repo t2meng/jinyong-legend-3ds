@@ -5,7 +5,6 @@ build/
 *.smdh
 *.cia
 *.elf
-.vscode/settings.json
 dumps/
 games/
 __pycache__/
