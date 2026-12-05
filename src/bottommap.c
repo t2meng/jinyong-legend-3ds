@@ -19,7 +19,12 @@ enum { MapLeft = 38, MapTop = 104, MapWidth = 1085, MapHeight = 1130 };
 enum MapZoom { Native, TwoThirds, HalfSize, OneThird, Overview };
 enum ButtonStyle { Jade, Cinnabar, Disabled };
 // Number of half source pixels per screen pixel at each cropped zoom level.
-static const int zoomSteps[] = {2, 3, 4, 6};
+#ifdef JY_CLZR
+static const char *const zoomMaps[] = {
+    "romfs:/pic/world.png", "romfs:/pic/world-640.png",
+    "romfs:/pic/world-480.png", "romfs:/pic/world-320.png"
+};
+#endif
 static enum MapZoom zoom = Overview;
 static SDL_Surface *detail, *overview, *scaledMap;
 static SDL_Surface *background, *buttons, *frame;
@@ -40,6 +45,17 @@ static const SDL_Rect restartButton = {ViewW + 2, 166, 84, 30};
 
 enum BottomAction { NoAction, VisibilityAction, RestartAction, ZoomInAction, ZoomOutAction };
 static enum BottomAction pressed;
+
+static int ViewStep(void)
+{
+#ifdef JY_CLZR
+    // Each level has labels drawn at display resolution.
+    return 2;
+#else
+    static const int steps[] = {2, 3, 4, 6};
+    return steps[zoom];
+#endif
+}
 
 static enum BottomAction HitButton(const touchPosition *p)
 {
@@ -71,7 +87,7 @@ bool PollBottomTouch(void)
             int dx = (int)lastTouch.px - pos.px;
             int dy = (int)lastTouch.py - pos.py;
             if (dx || dy) {
-                int step = zoomSteps[zoom];
+                int step = ViewStep();
                 followPlayer = false;
                 // Keep half-pixel offsets so short drags accumulate at 2/3 scale.
                 viewX += dx * step;
@@ -96,7 +112,19 @@ bool PollBottomTouch(void)
     if (confirming) confirming = false;
     else if (action == RestartAction) confirming = true;
     else if (action == ZoomInAction || action == ZoomOutAction) {
-        zoom += action == ZoomInAction ? -1 : 1;
+        enum MapZoom next = zoom + (action == ZoomInAction ? -1 : 1);
+#ifdef JY_CLZR
+        if (next != Overview) {
+            SDL_Surface *map = IMG_Load(zoomMaps[next]);
+            if (!map) {
+                JY_Error("Cannot load %s: %s", zoomMaps[next], SDL_GetError());
+                return false;
+            }
+            SDL_FreeSurface(detail);
+            detail = map;
+        }
+#endif
+        zoom = next;
         followPlayer = true;
     }
     else mapVisible = !mapVisible;
@@ -156,11 +184,10 @@ void InitBottomMap(void)
     buttons = LoadBottomImage(bottom_buttons_png, bottom_buttons_png_size, "buttons");
 #ifdef JY_CLZR
     overview = IMG_Load("romfs:/pic/overview.png");
-    detail = IMG_Load("romfs:/pic/world.png");
+    detail = IMG_Load(zoomMaps[Native]);
 #else
     overview = LoadBottomImage(map_overview_png, map_overview_png_size, "map overview");
     detail = LoadBottomImage(map_detail_png, map_detail_png_size, "detail map");
-#endif
     if (detail) {
         SDL_PixelFormat *format = detail->format;
         // Stretch between matching RGBA surfaces, then blend the ink over the parchment.
@@ -172,6 +199,7 @@ void InitBottomMap(void)
             detail = NULL;
         }
     }
+#endif
     dirty = true;
     gfxSetScreenFormat(GFX_BOTTOM, GSP_RGB565_OES);
 }
@@ -206,14 +234,16 @@ void DrawBottomMap(bool force)
     bool show = mapVisible && !confirming;
     int x = -1, y = -1;
 #ifdef JY_CLZR
-    int sourceX = playerX * 2 + 1, sourceY = playerY * 2 + 1;
+    int extent = zoom != Overview && detail ? detail->w : MapWidth;
+    int sourceX = (playerX * 2 + 1) * extent / MapWidth;
+    int sourceY = (playerY * 2 + 1) * extent / MapHeight;
 #else
     // Project world coordinates using the printed origin and 450 ticks.
     int sourceX = located ? 85 + (playerX * 957 + 225) / 450 : 0;
     int sourceY = located ? 145 + (playerY * 1030 + 225) / 450 : 0;
 #endif
     if (show && detail && zoom != Overview) {
-        int step = zoomSteps[zoom];
+        int step = ViewStep();
         SDL_Rect crop = {0, 0, mapWindow.w * step / 2, mapWindow.h * step / 2};
         if (followPlayer) {
             viewX = 2 * (located ? sourceX : detail->w / 2) - crop.w;
@@ -224,7 +254,7 @@ void DrawBottomMap(bool force)
         crop.x = viewX / 2;
         crop.y = viewY / 2;
         SDL_Rect dest = mapWindow;
-        if (zoom == Native) SDL_BlitSurface(detail, &crop, frame, &dest);
+        if (step == 2) SDL_BlitSurface(detail, &crop, frame, &dest);
         else if (SDL_SoftStretch(detail, &crop, scaledMap, NULL) == 0)
             SDL_BlitSurface(scaledMap, NULL, frame, &dest);
         if (sourceX >= crop.x && sourceX < crop.x + crop.w &&

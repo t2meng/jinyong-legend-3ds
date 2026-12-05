@@ -5,6 +5,7 @@
   
 
 #include <stdio.h>
+#include <errno.h>
 #include <time.h>
 #include <sys/stat.h>
 
@@ -155,29 +156,48 @@ const struct luaL_reg bytelib [] = {
 
 bool restartRequested;
 
+static void LogStartupResult(const char *operation, Result rc)
+{
+    char message[96];
+    snprintf(message, sizeof(message), "%s: 0x%08lX", operation, (unsigned long)(u32)rc);
+    diagnosticsLog("BOOT", message);
+}
+
 // 主程序
 int main(int argc, char *argv[])
 {
 	lua_State *pL_main;
 
-	diagnosticsInit();
-    if (R_FAILED(romfsInit())) return 1;
-    FS_Path empty = fsMakePath(PATH_EMPTY, "");
-    if (!envIsHomebrew()) {
-        Result rc = archiveMount(ARCHIVE_SAVEDATA, empty, "save");
-        // FS reports 340 for an unformatted archive.
+    diagnosticsInit();
+    bool homebrew = envIsHomebrew();
+    Result rc = homebrew ? romfsInit() : romfsMountFromCurrentProcess("romfs");
+    if (R_FAILED(rc)) {
+        LogStartupResult("mount RomFS", rc);
+        return 1;
+    }
+    diagnosticsLog("BOOT", "RomFS mounted");
+
+    if (!homebrew) {
+        FS_Path empty = fsMakePath(PATH_EMPTY, "");
+        rc = archiveMount(ARCHIVE_SAVEDATA, empty, "save");
+        if (R_FAILED(rc)) LogStartupResult("mount title save", rc);
+        // Format only an explicitly unformatted archive, never an existing save.
         if (R_FAILED(rc) && R_DESCRIPTION(rc) == 340) {
             rc = FSUSER_FormatSaveData(ARCHIVE_SAVEDATA, empty, 49152, 8, 64, 17, 67, false);
             if (R_SUCCEEDED(rc)) rc = archiveMount(ARCHIVE_SAVEDATA, empty, "save");
+            if (R_FAILED(rc)) LogStartupResult("initialize title save", rc);
         }
-        if (R_FAILED(rc)) return 1;
-        nativeSave = true;
+        nativeSave = R_SUCCEEDED(rc);
     }
     if (!nativeSave) {
-        // A standalone 3DSX has no title save archive.
         mkdir("sdmc:/3ds", 0777);
-        mkdir(SD_SAVE_DIR, 0777);
+        if (mkdir(SD_SAVE_DIR, 0777) < 0 && errno != EEXIST) {
+            diagnosticsLog("ERROR", "Cannot create " SD_SAVE_DIR);
+            romfsExit();
+            return 1;
+        }
     }
+    diagnosticsLog("BOOT", nativeSave ? "Save path: save:/" : "Save path: " SD_SAVE_DIR "/");
 
 	//初始化lua
 	pL_main=lua_open();
@@ -185,6 +205,7 @@ int main(int argc, char *argv[])
 
     Lua_Config(pL_main,CONFIG_FILE);        //读取lua配置文件，设置参数
 
+    diagnosticsLog("BOOT", "Lua configuration loaded");
     InitSDL();           //初始化SDL
 
 	InitGame();          //初始化游戏数据

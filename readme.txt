@@ -3,6 +3,7 @@
 
 苍龙逐日独立版：游戏资源在本仓库 mods/clzr/，与原版共用 3DS 引擎。安装 Pillow、FluidSynth 和 FFmpeg 后运行 make clzr-cia。
 输出 canglong-zhuri-3ds.cia，Title ID 为 0004000000198600，有三个独立存档槽。原版仍用 make cia，Title ID 为 0004000000198500。
+苍龙版优先使用标题存档；若系统无法打开该归档，将使用 SD 卡 /3ds/canglong-zhuri-saves/。实际使用的路径及挂载结果记录在 /3ds/jinyong-legend/logs/game.log。
 
 Lua 源码和对白文本使用 UTF-8，打包时自动转换为 3DS 引擎使用的 GBK。
 

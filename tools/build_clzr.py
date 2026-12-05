@@ -56,7 +56,7 @@ def world_locations():
     return locations
 
 
-def label_map(image, locations, size):
+def label_map(image, locations, size, max_gap=None):
     draw = ImageDraw.Draw(image)
     font = ImageFont.truetype(str(ROOT / "font/simsun.ttf"), size)
     points = [((2*x+1) * image.width // 960, (2*y+1) * image.height // 960)
@@ -67,7 +67,7 @@ def label_map(image, locations, size):
         width = int(draw.textlength(name, font=font)) + 4
         height = size + 4
         # Search immediately around the entrance first, extending the leader in dense areas.
-        for gap in range(3, image.width, 4):
+        for gap in range(3, max_gap or image.width, 4):
             candidates = [(x+gap, y-height//2), (x-gap-width, y-height//2),
                           (x-width//2, y-gap-height), (x-width//2, y+gap),
                           (x+gap, y-gap-height), (x-gap-width, y+gap),
@@ -86,7 +86,8 @@ def label_map(image, locations, size):
             draw.line((x, y, max(left, min(x, right)), max(top, min(y, bottom))), fill="#fff2c4")
             break
         else:
-            raise ValueError(f"无法放置地图标注：{name}")
+            if max_gap is None:
+                raise ValueError(f"无法放置地图标注：{name}")
     for x, y in points:
         draw.ellipse((x-2, y-2, x+2, y+2), fill="#ffdb75", outline="#382513")
     for name, left, top in labels:
@@ -131,6 +132,12 @@ def world_map(pic):
     label_map(detail, locations, 16).save(pic / "world.png")
     # The full-map viewport is only 201 x 209 pixels. Use a few landmarks for orientation.
     landmarks = {2, 11, 40, 43, 67, 70, 72, 74, 75}
+    # Place text after resampling terrain so the 3DS can blit every level 1:1.
+    # In crowded regions keep all entrance dots, favor landmarks and short leaders.
+    ordered = sorted(locations, key=lambda place: place[0] not in landmarks)
+    for extent in (640, 480, 320):
+        level = image.resize((extent, extent), Image.Resampling.LANCZOS)
+        label_map(level, ordered, 14, max_gap=20).save(pic / f"world-{extent}.png")
     overview = image.resize((201, 209), Image.Resampling.LANCZOS)
     label_map(overview, [p for p in locations if p[0] in landmarks], 12).save(pic / "overview.png")
 
